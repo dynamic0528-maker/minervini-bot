@@ -142,9 +142,8 @@ lines.extend([
     "(상승추세 + 흔들림 축소, 돌파 대기)",
 ])
 if w_list:
-    lines.extend(fmt_item(r) for r in w_list[:8])
-    if len(w_list) > 8:
-        lines.append(f"  외 {len(w_list)-8}개 더 있음")
+    lines.extend(fmt_item(r) for r in w_list)
+
 else:
     lines.append("• 오늘은 없음")
 
