@@ -1,0 +1,20 @@
+name: Daily Minervini Scan
+
+on:
+  schedule:
+    - cron: "0 22 * * 1-5"  # 화~토 오전 7:00 KST (미국 월~금 장 마감 후)
+  workflow_dispatch:        # 수동 테스트 버튼 활성화
+
+jobs:
+  run-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install yfinance pandas requests
+      - env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python minervini_us_scanner.py
