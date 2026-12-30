@@ -140,8 +140,7 @@ def send_telegram(text):
         print(text)
         return
 
-        url = "https://api.telegram.org/bot" + TELEGRAM_TOKEN + "/sendMessage"
-
+    url = "https://api.telegram.org/bot" + TELEGRAM_TOKEN + "/sendMessage"
     max_len = 3800
     chunks = []
     cur = ""
@@ -167,6 +166,7 @@ def send_telegram(text):
         if not resp.ok:
             raise RuntimeError("Telegram failed chunk %d: %s %s" % (idx, resp.status_code, resp.text))
         time.sleep(0.3)
+
 
 
 def main():
