@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-31 23:18 KST",
+  "updatedAt": "2026-12-31 23:35 KST",
   "usInfra": [
     {
       "ticker": "VRT",
@@ -18436,6 +18436,22 @@
       "ma200": 9856.0,
       "gapPct": -7.87,
       "above": false
+    },
+    {
+      "ticker": "0239Z0.KS",
+      "name": "PLUS AI반도체소부장액티브",
+      "price": 8395.0,
+      "ma200": 0,
+      "gapPct": 0.0,
+      "above": true
+    },
+    {
+      "ticker": "0239Y0.KS",
+      "name": "PLUS 코리아HBM반도체",
+      "price": 6685.0,
+      "ma200": 0,
+      "gapPct": 0.0,
+      "above": true
     },
     {
       "ticker": "160580.KS",
