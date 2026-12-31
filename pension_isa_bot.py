@@ -17,12 +17,27 @@ TELEGRAM_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
 TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "").strip()
 
 PENSION_ETFS = {
+    # 기존 핵심 5개
     "360750.KS": "TIGER 미국S&P500",
     "133690.KS": "TIGER 미국나스닥100",
     "458730.KS": "TIGER 미국배당다우존스",
     "411060.KS": "ACE KRX금현물",
     "102110.KS": "TIGER 200",
+    # IRP 안전자산 · 파킹 · 커버드콜 (4개)
+    "438100.KS": "ACE 미국나스닥100미국채혼합50액티브",
+    "490490.KS": "SOL 미국배당미국채혼합50",
+    "489030.KS": "KODEX 머니마켓액티브",
+    "486290.KS": "TIGER 미국나스닥100타겟데일리커버드콜",
+    # 인프라 (2개)
+    "0239Z0.KS": "PLUS AI반도체소부장액티브",
+    "0239Y0.KS": "PLUS 코리아HBM반도체",
+    # 전력 (4개)
+    "160580.KS": "TIGER 구리실물",
+    "0123G0.KS": "TIGER 미국AI전력SMR",
+    "0101N0.KS": "RISE AI전력인프라",
+    "487230.KS": "KODEX 미국AI전력핵심인프라",
 }
+
 
 CORE_INFRA_KR = {
     "267260.KS": "HD현대일렉트릭",
