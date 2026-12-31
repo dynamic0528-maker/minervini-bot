@@ -814,6 +814,91 @@ def _sample_curve(series: pd.Series, target_dates: pd.DatetimeIndex) -> List[flo
     return [round(float(v / base * 100.0), 1) for v in s]
 
 
+def _build_window_payload(
+    win_start: pd.Timestamp,
+    win_end: pd.Timestamp,
+    label_fmt: str,
+    max_points: int,
+    us_results: List[BacktestResult],
+    kr_results: List[BacktestResult],
+    us_bench_df: Optional[pd.DataFrame],
+    kr_bench_df: Optional[pd.DataFrame],
+) -> Optional[dict]:
+    ref_curve = (
+        us_results[0].equity_curve
+        if us_results and not us_results[0].equity_curve.empty
+        else (kr_results[0].equity_curve if kr_results else pd.Series(dtype=float))
+    )
+    if ref_curve.empty:
+        return None
+    sub_idx = ref_curve.loc[win_start:win_end].index
+    if len(sub_idx) < 2:
+        sub_idx = ref_curve.index[-min(len(ref_curve.index), 20):]
+    step = max(1, len(sub_idx) // max_points)
+    sample_dates = sub_idx[::step]
+    if sub_idx[-1] != sample_dates[-1]:
+        sample_dates = sample_dates.append(sub_idx[-1:])
+    labels = [d.strftime(label_fmt) for d in sample_dates]
+
+    def _build_side(res_list: List[BacktestResult], bench_df: Optional[pd.DataFrame], bench_name: str, tax_rate: float):
+        if not res_list:
+            return None
+        b_close = bench_df.loc[win_start:win_end, "Close"] if bench_df is not None else pd.Series(dtype=float)
+        b_curve = _sample_curve(b_close, sample_dates)
+        rows = []
+        for r in res_list:
+            eq_sub = r.equity_curve.loc[win_start:win_end].dropna()
+            if len(eq_sub) >= 2 and float(eq_sub.iloc[0]) > 0:
+                total_ret = float(eq_sub.iloc[-1] / eq_sub.iloc[0] - 1.0)
+                mdd_v = compute_mdd(eq_sub)
+            else:
+                total_ret = r.total_return
+                mdd_v = r.mdd
+            after_tax = total_ret * (1.0 - tax_rate) if total_ret > 0 else total_ret
+
+            w_trades = [t for t in r.trades if win_start <= t.exit_date <= win_end]
+            if w_trades:
+                rets = np.array([t.net_ret for t in w_trades], dtype=float)
+                wins = rets[rets > 0]
+                losses = rets[rets <= 0]
+                win_rate = float(len(wins) / len(rets))
+                avg_win = float(wins.mean()) if len(wins) > 0 else 0.0
+                avg_loss = float(losses.mean()) if len(losses) > 0 else 0.0
+                gw = float(sum(t.pnl_net for t in w_trades if t.pnl_net > 0))
+                gl = float(abs(sum(t.pnl_net for t in w_trades if t.pnl_net <= 0)))
+                pf = (gw / gl) if gl > 0 else float("inf")
+                exp = float(rets.mean())
+            else:
+                win_rate = avg_win = avg_loss = pf = exp = 0.0
+
+            rows.append({
+                "name": r.name,
+                "color": r.color,
+                "trades": len(w_trades),
+                "winRate": round(win_rate * 100.0, 1),
+                "avgWin": round(avg_win * 100.0, 2),
+                "avgLoss": round(avg_loss * 100.0, 2),
+                "profitFactor": round(pf, 2) if np.isfinite(pf) else 99.9,
+                "expectancy": round(exp * 100.0, 2),
+                "totalReturn": round(total_ret * 100.0, 1),
+                "afterTaxReturn": round(after_tax * 100.0, 1),
+                "mdd": round(mdd_v * 100.0, 1),
+                "curve": _sample_curve(r.equity_curve.loc[win_start:win_end], sample_dates),
+            })
+        return {
+            "benchmarkName": bench_name,
+            "benchmarkCurve": b_curve,
+            "strategies": rows,
+        }
+
+    return {
+        "period": f"{sample_dates[0].strftime('%Y-%m-%d')} ~ {sample_dates[-1].strftime('%Y-%m-%d')}",
+        "labels": labels,
+        "US": _build_side(us_results, us_bench_df, US_BENCHMARK, US_TAX_RATE),
+        "KR": _build_side(kr_results, kr_bench_df, "TIGER 200 (102110.KS)", KR_ISA_TAX_RATE),
+    }
+
+
 def save_backtest_json(
     us_results: List[BacktestResult],
     kr_results: List[BacktestResult],
@@ -830,46 +915,34 @@ def save_backtest_json(
     if ref_curve.empty:
         return
 
-    step = max(1, len(ref_curve.index) // 18)
-    sample_dates = ref_curve.index[::step]
-    if ref_curve.index[-1] != sample_dates[-1]:
-        sample_dates = sample_dates.append(ref_curve.index[-1:])
-    labels = [d.strftime("%y.%m") for d in sample_dates]
+    end_dt = ref_curve.index[-1]
+    start_5y = ref_curve.index[0]
+    period_defs = [
+        ("1M", end_dt - pd.Timedelta(days=30), "%m.%d", 60),
+        ("3M", end_dt - pd.Timedelta(days=91), "%m.%d", 60),
+        ("6M", end_dt - pd.Timedelta(days=182), "%y.%m.%d", 60),
+        ("1Y", end_dt - pd.Timedelta(days=365), "%y.%m", 60),
+        ("3Y", end_dt - pd.Timedelta(days=1095), "%y.%m", 60),
+        ("5Y", start_5y, "%y.%m", 40),
+    ]
+    periods: Dict[str, dict] = {}
+    for key, w_start, fmt, max_pts in period_defs:
+        wp = _build_window_payload(
+            max(w_start, start_5y), end_dt, fmt, max_pts,
+            us_results, kr_results, us_bench_df, kr_bench_df,
+        )
+        if wp is not None:
+            periods[key] = wp
 
-    def _build_side(res_list: List[BacktestResult], bench_df: Optional[pd.DataFrame], bench_name: str):
-        if not res_list:
-            return None
-        b_close = bench_df.loc[BACKTEST_START:BACKTEST_END, "Close"] if bench_df is not None else pd.Series(dtype=float)
-        b_curve = _sample_curve(b_close, sample_dates)
-        rows = []
-        for r in res_list:
-            rows.append({
-                "name": r.name,
-                "color": r.color,
-                "trades": len(r.trades),
-                "winRate": round(r.win_rate * 100.0, 1),
-                "avgWin": round(r.avg_win * 100.0, 2),
-                "avgLoss": round(r.avg_loss * 100.0, 2),
-                "profitFactor": round(r.profit_factor, 2) if np.isfinite(r.profit_factor) else 99.9,
-                "expectancy": round(r.expectancy * 100.0, 2),
-                "totalReturn": round(r.total_return * 100.0, 1),
-                "afterTaxReturn": round(r.after_tax_return * 100.0, 1),
-                "mdd": round(r.mdd * 100.0, 1),
-                "curve": _sample_curve(r.equity_curve, sample_dates),
-            })
-        return {
-            "benchmarkName": bench_name,
-            "benchmarkCurve": b_curve,
-            "strategies": rows,
-        }
-
+    p5 = periods.get("5Y") or next(iter(periods.values()))
     kst_now = datetime.now(KST).strftime("%Y-%m-%d %H:%M KST")
     payload = {
         "period": f"{BACKTEST_START} ~ {BACKTEST_END}",
         "updatedAt": kst_now,
-        "labels": labels,
-        "US": _build_side(us_results, us_bench_df, US_BENCHMARK),
-        "KR": _build_side(kr_results, kr_bench_df, "TIGER 200 (102110.KS)"),
+        "labels": p5["labels"],
+        "US": p5["US"],
+        "KR": p5["KR"],
+        "periods": periods,
         "quantNote": "과거 시점(2022~2024) 재무(PE/ROE/부채비율)는 무료 yfinance 미제공으로, 미래참조 편향 방지를 위해 순수 12-1m + 6m 가격 모멘텀 Top 10 분기 리밸런싱으로만 백테스트했습니다.",
         "pension": [
             {
