@@ -397,6 +397,16 @@
         </div>
       </div>
 
+      <!-- Timeframe Pills (1M / 3M / 6M / 1Y / 5Y) -->
+      <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+        <button type="button" data-bt-period="1M" class="bt-period-btn shrink-0 rounded-full border border-slate-700 bg-slate-800 px-3.5 py-1.5 text-xs text-slate-300">1개월</button>
+        <button type="button" data-bt-period="3M" class="bt-period-btn shrink-0 rounded-full border border-slate-700 bg-slate-800 px-3.5 py-1.5 text-xs text-slate-300">3개월</button>
+        <button type="button" data-bt-period="6M" class="bt-period-btn shrink-0 rounded-full border border-slate-700 bg-slate-800 px-3.5 py-1.5 text-xs text-slate-300">6개월</button>
+        <button type="button" data-bt-period="1Y" class="bt-period-btn shrink-0 rounded-full border border-slate-700 bg-slate-800 px-3.5 py-1.5 text-xs text-slate-300">1년</button>
+        <button type="button" data-bt-period="3Y" class="bt-period-btn shrink-0 rounded-full border border-slate-700 bg-slate-800 px-3.5 py-1.5 text-xs text-slate-300">3년</button>
+        <button type="button" data-bt-period="5Y" class="bt-period-btn chip-active shrink-0 rounded-full border border-slate-700 px-3.5 py-1.5 text-xs">5년</button>
+      </div>
+
       <!-- 1-Line Summary -->
       <div class="card p-4">
         <p id="bt-summary-line" class="text-sm font-medium text-slate-100 leading-relaxed"></p>
@@ -571,6 +581,7 @@
       selectedTicker: "VRT",
       overlays: { ma20: true, ma50: true, ma60: false, ma200: true, levels: true },
       btMarket: "US",
+      btPeriod: "5Y",
       priceChart: null,
       rsiChart: null,
       equityChart: null
@@ -1133,8 +1144,57 @@
       };
     }
 
+    function getPeriodSlice(rawBt) {
+      const periodKey = state.btPeriod || "5Y";
+      if (rawBt && rawBt.periods && rawBt.periods[periodKey]) {
+        return rawBt.periods[periodKey];
+      }
+      // Graceful fallback for legacy backtest.json without `periods`
+      const baseLabels = Array.isArray(rawBt.labels) ? rawBt.labels : [];
+      const fracMap = { "1M": 0.08, "3M": 0.16, "6M": 0.25, "1Y": 0.35, "3Y": 0.65, "5Y": 1.0 };
+      const frac = fracMap[periodKey] || 1.0;
+      if (frac >= 1.0) return rawBt;
+
+      const sliceAndRebase = (arr) => {
+        if (!Array.isArray(arr) || arr.length < 2) return arr || [];
+        const keep = Math.max(2, Math.round(arr.length * frac));
+        const sub = arr.slice(-keep);
+        const first = toFiniteNum(sub[0], NaN);
+        if (!Number.isFinite(first) || first <= 0) return sub;
+        return sub.map((v) => {
+          const n = toFiniteNum(v, NaN);
+          return Number.isFinite(n) ? Number((n / first * 100).toFixed(1)) : null;
+        });
+      };
+
+      const rebaseSide = (side) => {
+        if (!side) return side;
+        const bCurve = sliceAndRebase(side.benchmarkCurve);
+        const strats = (side.strategies || []).map((st) => {
+          if (!Array.isArray(st.curve) || st.curve.length < 2) return st;
+          const sc = sliceAndRebase(st.curve);
+          const cs = calcCurveStats(sc);
+          return Object.assign({}, st, { curve: sc, totalReturn: Number(cs.ret.toFixed(1)), mdd: Number(cs.mdd.toFixed(1)) });
+        });
+        return Object.assign({}, side, { benchmarkCurve: bCurve, strategies: strats });
+      };
+
+      const keepL = Math.max(2, Math.round(baseLabels.length * frac));
+      return {
+        period: rawBt.period || "",
+        labels: baseLabels.slice(-keepL),
+        US: rebaseSide(rawBt.US),
+        KR: rebaseSide(rawBt.KR),
+      };
+    }
+
     function renderBacktestTab() {
-      const bt = state.backtest && state.backtest[state.btMarket];
+      const periodData = getPeriodSlice(state.backtest);
+      const bt = periodData && periodData[state.btMarket];
+      const btSub = document.getElementById("bt-subtitle");
+      if (btSub && periodData && periodData.period && !state.backtest.isPreview) {
+        btSub.textContent = "실데이터 결과 (" + periodData.period + ")";
+      }
       const summaryEl = document.getElementById("bt-summary-line");
       const cardsEl = document.getElementById("bt-core-cards");
       const tbodyEl = document.getElementById("bt-table-body");
@@ -1222,7 +1282,7 @@
         `;
       }).join("");
 
-      const rawLabels = Array.isArray(state.backtest.labels) ? state.backtest.labels : [];
+      const rawLabels = Array.isArray(periodData.labels) ? periodData.labels : (Array.isArray(state.backtest.labels) ? state.backtest.labels : []);
       const maxLen = Math.max(
         rawLabels.length,
         benchCurve.length,
@@ -1466,6 +1526,18 @@
           b.classList.toggle("text-slate-300", b !== btn);
         });
         renderQuantTab();
+      });
+    });
+
+    document.querySelectorAll(".bt-period-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.btPeriod = btn.getAttribute("data-bt-period");
+        document.querySelectorAll(".bt-period-btn").forEach((b) => {
+          b.classList.toggle("chip-active", b === btn);
+          b.classList.toggle("bg-slate-800", b !== btn);
+          b.classList.toggle("text-slate-300", b !== btn);
+        });
+        renderBacktestTab();
       });
     });
 
