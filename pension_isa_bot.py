@@ -1,347 +1,376 @@
+```python
+#!/usr/bin/env python3
+"""
+pension_isa_bot.py — KR Broker ISA Pullback Scanner & Pension/IRP ETF 200-Day MA Bot
+
+Features:
+- Scans CORE_INFRA_KR (14 stocks) for KR ISA pullback entries (Close > MA60 & (RSI14 <= 38 or within ±2% of MA20))
+- Tracks 15 PENSION_ETFS with role prefixes ([지수], [혼합], [파킹], [테마]) and min_len=1 support for new listings
+- Saves last 60 trading days `history` + `ma200` + `gapPct` + `above` for every ETF and KR stock
+- Load-merge-saves `data/latest.json` preserving existing `usInfra`
+- Sends concise Korean Telegram summary using plain URL string and 3,800-char chunking
+
+Python 3.11 compatible. Self-contained.
+"""
+
+from __future__ import annotations
+
 import json
 import os
-import time
+import sys
+import warnings
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Dict, List, Tuple
 
+import numpy as np
 import pandas as pd
 import requests
-import yfinance as yf
 
 try:
-    import FinanceDataReader as fdr
-except Exception:
-    fdr = None
+    import yfinance as yf
+except ImportError as exc:
+    raise SystemExit(
+        "yfinance is not installed. Run: pip install yfinance pandas numpy requests"
+    ) from exc
 
-TELEGRAM_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
-TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "").strip()
+warnings.filterwarnings("ignore")
 
-PENSION_ETFS = {
-    # 기존 핵심 5개
-    "360750.KS": "TIGER 미국S&P500",
-    "133690.KS": "TIGER 미국나스닥100",
-    "458730.KS": "TIGER 미국배당다우존스",
-    "411060.KS": "ACE KRX금현물",
-    "102110.KS": "TIGER 200",
-    # IRP 안전자산 · 파킹 · 커버드콜 (4개)
-    "438100.KS": "ACE 미국나스닥100미국채혼합50액티브",
-    "490490.KS": "SOL 미국배당미국채혼합50",
-    "489030.KS": "KODEX 머니마켓액티브",
-    "486290.KS": "TIGER 미국나스닥100타겟데일리커버드콜",
-    # 인프라 (2개)
-    "0239Z0.KS": "PLUS AI반도체소부장액티브",
-    "0239Y0.KS": "PLUS 코리아HBM반도체",
-    # 전력 (4개)
-    "160580.KS": "TIGER 구리실물",
-    "0123G0.KS": "TIGER 미국AI전력SMR",
-    "0101N0.KS": "RISE AI전력인프라",
-    "487230.KS": "KODEX 미국AI전력핵심인프라",
-}
+# ---------------------------------------------------------------------------
+# Configuration
+# ---------------------------------------------------------------------------
+KST = timezone(timedelta(hours=9))
+DATA_PATH = "data/latest.json"
+TELEGRAM_MAX_CHUNK = 3800
+HISTORY_DAYS = 60
 
-CORE_INFRA_KR = {
-    "267260.KS": "HD현대일렉트릭",
-    "298040.KS": "효성중공업",
-    "010120.KS": "LS ELECTRIC",
-    "103590.KS": "일진전기",
-    "033100.KQ": "제룡전기",
-    "006260.KS": "LS",
-    "001440.KS": "대한전선",
-    "000500.KS": "가온전선",
-    "034020.KS": "두산에너빌리티",
-    "051600.KS": "한전KPS",
-    "005930.KS": "삼성전자",
-    "000660.KS": "SK하이닉스",
-    "042700.KS": "한미반도체",
-    "007660.KS": "이수페타시스",
-}
+# CORE_INFRA_KR (14 stocks)
+CORE_INFRA_KR: List[Tuple[str, str, str]] = [
+    ("267260.KS", "HD현대일렉트릭", "변압기"),
+    ("298040.KS", "효성중공업", "변압기"),
+    ("010120.KS", "LS ELECTRIC", "전력기기"),
+    ("103590.KS", "일진전기", "전력선"),
+    ("033100.KQ", "제룡전기", "변압기"),
+    ("006260.KS", "LS", "지주·전력"),
+    ("001440.KS", "대한전선", "초고압선"),
+    ("000500.KS", "가온전선", "전선"),
+    ("034020.KS", "두산에너빌리티", "원전·터빈"),
+    ("051600.KS", "한전KPS", "발전정비"),
+    ("005930.KS", "삼성전자", "반도체"),
+    ("000660.KS", "SK하이닉스", "HBM"),
+    ("042700.KS", "한미반도체", "후공정"),
+    ("007660.KS", "이수페타시스", "MLB기판"),
+]
 
-
-def get_kr_top_stocks():
-    name_map = dict(CORE_INFRA_KR)
-    if fdr is None:
-        return list(name_map.keys()), name_map
-
-    try:
-        kospi = fdr.StockListing("KOSPI")
-        if "Marcap" in kospi.columns:
-            kospi = kospi.sort_values("Marcap", ascending=False)
-        for _, row in kospi.head(120).iterrows():
-            code = str(row.get("Code", "")).strip()
-            name = str(row.get("Name", "")).strip()
-            if len(code) == 6 and code.isdigit():
-                sym = code + ".KS"
-                if sym not in name_map:
-                    name_map[sym] = name
-    except Exception as e:
-        print("[WARN] KOSPI listing failed:", e)
-
-    try:
-        kosdaq = fdr.StockListing("KOSDAQ")
-        if "Marcap" in kosdaq.columns:
-            kosdaq = kosdaq.sort_values("Marcap", ascending=False)
-        for _, row in kosdaq.head(50).iterrows():
-            code = str(row.get("Code", "")).strip()
-            name = str(row.get("Name", "")).strip()
-            if len(code) == 6 and code.isdigit():
-                sym = code + ".KQ"
-                if sym not in name_map:
-                    name_map[sym] = name
-    except Exception as e:
-        print("[WARN] KOSDAQ listing failed:", e)
-
-    return list(name_map.keys()), name_map
+# PENSION_ETFS (15 ETFs with [지수] / [혼합] / [파킹] / [테마] prefixes)
+PENSION_ETFS: List[Tuple[str, str]] = [
+    # [지수] 5종목
+    ("360750.KS", "[지수] TIGER 미국S&P500"),
+    ("133690.KS", "[지수] TIGER 미국나스닥100"),
+    ("458730.KS", "[지수] TIGER 미국배당다우존스"),
+    ("411060.KS", "[지수] ACE KRX금현물"),
+    ("102110.KS", "[지수] TIGER 200"),
+    # [혼합] 2종목 (IRP 안전자산 30% 한도용)
+    ("438100.KS", "[혼합] ACE 미국나스닥100미국채혼합50액티브"),
+    ("490490.KS", "[혼합] SOL 미국배당미국채혼합50"),
+    # [파킹] 1종목 (대기자금)
+    ("489030.KS", "[파킹] KODEX 머니마켓액티브"),
+    # [테마] 7종목
+    ("486290.KS", "[테마] TIGER 미국나스닥100타겟데일리커버드콜"),
+    ("0239Z0.KS", "[테마] PLUS AI반도체소부장액티브"),
+    ("0239Y0.KS", "[테마] PLUS 코리아HBM반도체"),
+    ("160580.KS", "[테마] TIGER 구리실물"),
+    ("0123G0.KS", "[테마] TIGER 미국AI전력SMR"),
+    ("0101N0.KS", "[테마] RISE AI전력인프라"),
+    ("487230.KS", "[테마] KODEX 미국AI전력핵심인프라"),
+]
 
 
-def extract_ohlcv(batch_df, ticker, single):
-    if single:
-        df = batch_df.copy()
-    else:
-        if not isinstance(batch_df.columns, pd.MultiIndex):
-            return None
-        if ticker in batch_df.columns.get_level_values(0):
-            df = batch_df[ticker].copy()
-        elif ticker in batch_df.columns.get_level_values(-1):
-            df = batch_df.xs(ticker, axis=1, level=-1).copy()
-        else:
-            return None
-    needed = ["Open", "High", "Low", "Close", "Volume"]
-    if any(c not in df.columns for c in needed):
-        return None
-    return df[needed].dropna()
-
-
-def calc_rsi(close_series, period=14):
-    delta = close_series.diff()
-    gain = delta.clip(lower=0.0).rolling(period).mean()
-    loss = (-delta.clip(upper=0.0)).rolling(period).mean()
-    rs = gain / loss.replace(0, pd.NA)
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+def compute_rsi(close: pd.Series, period: int = 14) -> pd.Series:
+    delta = close.diff()
+    gain = delta.clip(lower=0.0)
+    loss = (-delta).clip(lower=0.0)
+    avg_gain = gain.ewm(alpha=1.0 / period, min_periods=period, adjust=False).mean()
+    avg_loss = loss.ewm(alpha=1.0 / period, min_periods=period, adjust=False).mean()
+    rs = avg_gain / avg_loss.replace(0.0, np.nan)
     rsi = 100.0 - (100.0 / (1.0 + rs))
-    val = rsi.iloc[-1]
-    return float(val) if pd.notna(val) else 50.0
+    return rsi.fillna(100.0).where(avg_loss > 0, 100.0).where(
+        (avg_gain > 0) | (avg_loss > 0), 50.0
+    )
 
 
-def download_all(tickers, etf_set):
-    out = {}
-    batch_size = 40
-    for i in range(0, len(tickers), batch_size):
-        batch = tickers[i : i + batch_size]
-        single = len(batch) == 1
-        try:
-            data = yf.download(
-                batch,
-                period="15mo",
-                interval="1d",
-                group_by="ticker",
-                auto_adjust=True,
-                threads=True,
-                progress=False,
-            )
-        except Exception as e:
-            print("[WARN] download batch error:", e)
+def download_ohlcv(
+    tickers: List[str],
+    period: str = "18mo",
+    min_len: int = 1,
+) -> Dict[str, pd.DataFrame]:
+    """Download daily OHLCV via yfinance with safe MultiIndex normalization."""
+    all_tickers = list(dict.fromkeys(tickers))
+    raw = yf.download(
+        tickers=all_tickers,
+        period=period,
+        auto_adjust=True,
+        progress=False,
+        group_by="ticker",
+        threads=True,
+    )
+    if raw is None or raw.empty:
+        return {}
+
+    data: Dict[str, pd.DataFrame] = {}
+    if isinstance(raw.columns, pd.MultiIndex):
+        level0 = set(raw.columns.get_level_values(0))
+        level1 = set(raw.columns.get_level_values(1))
+        for t in all_tickers:
+            df = None
+            if t in level0:
+                df = raw[t].copy()
+            elif t in level1:
+                df = raw.xs(t, axis=1, level=1).copy()
+            if df is None or df.empty:
+                continue
+            df = df[["Open", "High", "Low", "Close", "Volume"]].dropna(subset=["Close"])
+            df = df[df["Close"] > 0]
+            if len(df) >= min_len:
+                df.index = pd.to_datetime(df.index).tz_localize(None)
+                data[t] = df.sort_index()
+    elif len(all_tickers) == 1:
+        df = raw[["Open", "High", "Low", "Close", "Volume"]].dropna(subset=["Close"])
+        df = df[df["Close"] > 0]
+        if len(df) >= min_len:
+            df.index = pd.to_datetime(df.index).tz_localize(None)
+            data[all_tickers[0]] = df.sort_index()
+
+    return data
+
+
+def build_history(close: pd.Series, days: int = HISTORY_DAYS) -> List[dict]:
+    tail = close.dropna().tail(days)
+    return [
+        {"date": pd.to_datetime(idx).strftime("%Y-%m-%d"), "close": round(float(val), 0)}
+        for idx, val in tail.items()
+    ]
+
+
+# ---------------------------------------------------------------------------
+# Scanners
+# ---------------------------------------------------------------------------
+def scan_kr_infra(kr_data: Dict[str, pd.DataFrame]) -> List[dict]:
+    kr_items: List[dict] = []
+    for ticker, name, sector in CORE_INFRA_KR:
+        df = kr_data.get(ticker)
+        if df is None or len(df) < 2:
             continue
-        if data is None or data.empty:
+
+        close = df["Close"].dropna()
+        vol = df["Volume"].fillna(0.0)
+        last_price = float(close.iloc[-1])
+        prev_price = float(close.iloc[-2]) if len(close) >= 2 else last_price
+        chg_pct = ((last_price / prev_price) - 1.0) * 100.0 if prev_price > 0 else 0.0
+
+        ma20 = float(close.rolling(20).mean().iloc[-1]) if len(close) >= 20 else float("nan")
+        ma60 = float(close.rolling(60).mean().iloc[-1]) if len(close) >= 60 else float("nan")
+        rsi_val = float(compute_rsi(close, 14).iloc[-1]) if len(close) >= 15 else 50.0
+        vol_avg20 = float(vol.shift(1).rolling(20).mean().iloc[-1]) if len(vol) >= 21 else 0.0
+        vol_ratio = (float(vol.iloc[-1]) / vol_avg20) if vol_avg20 > 0 else 1.0
+
+        above_ma60 = bool(np.isfinite(ma60) and last_price > ma60)
+        near_ma20 = bool(np.isfinite(ma20) and ma20 > 0 and abs(last_price / ma20 - 1.0) <= 0.02)
+        prior_20d_high = float(df["High"].shift(1).rolling(20).max().iloc[-1]) if len(df) >= 21 else float("nan")
+
+        if above_ma60 and np.isfinite(prior_20d_high) and last_price > prior_20d_high and vol_ratio >= 1.3:
+            status = "BREAKOUT"
+            reason = f"거래량 {vol_ratio:.1f}배를 싣고 20일 고점을 돌파한 자리"
+        elif above_ma60 and (rsi_val <= 38.0 or near_ma20):
+            status = "PULLBACK"
+            reason = f"60일선 위 상승 흐름에서 RSI {rsi_val:.0f}로 쉬어가는 자리"
+        elif above_ma60:
+            status = "WATCH"
+            reason = "60일선 위 유지 중이며 눌림목 진입 구간 대기"
+        else:
+            status = "WEAK"
+            reason = "60일선 아래 조정 구간 — 추세 회복 확인 필요"
+
+        kr_items.append({
+            "ticker": ticker,
+            "name": name,
+            "market": "KR",
+            "status": status,
+            "price": round(last_price, 0),
+            "chgPct": round(chg_pct, 2),
+            "rsi": round(rsi_val, 1),
+            "volRatio": round(vol_ratio, 2),
+            "stopPct": 5,
+            "targetPct": 10,
+            "sector": sector,
+            "reason": reason,
+            "history": build_history(close, HISTORY_DAYS),
+        })
+
+    return kr_items
+
+
+def scan_pension_etfs(etf_data: Dict[str, pd.DataFrame]) -> List[dict]:
+    etf_items: List[dict] = []
+    for ticker, name in PENSION_ETFS:
+        df = etf_data.get(ticker)
+        if df is None or df.empty:
             continue
-        for t in batch:
-            df = extract_ohlcv(data, t, single)
-            min_len = 1 if t in etf_set else 70
-            if df is not None and len(df) >= min_len:
-                out[t] = df
-    return out
+
+        close = df["Close"].dropna()
+        if close.empty:
+            continue
+
+        last_price = float(close.iloc[-1])
+        if len(close) >= 200:
+            ma200 = float(close.rolling(200).mean().iloc[-1])
+            gap_pct = round((last_price / ma200 - 1.0) * 100.0, 2) if ma200 > 0 else 0.0
+            above = bool(last_price >= ma200)
+        else:
+            # Newly listed ETF (min_len=1 support)
+            ma200 = 0.0
+            gap_pct = 0.0
+            above = False
+
+        history = build_history(close, HISTORY_DAYS)
+
+        etf_items.append({
+            "ticker": ticker,
+            "name": name,
+            "price": round(last_price, 0),
+            "ma200": round(ma200, 0),
+            "gapPct": gap_pct,
+            "above": above,
+            "history": history,
+        })
+
+    return etf_items
 
 
-def save_dashboard_kr(kr_items, etf_items, path="data/latest.json"):
+# ---------------------------------------------------------------------------
+# Save Merged JSON & Send Plain Telegram Report
+# ---------------------------------------------------------------------------
+def save_dashboard_kr(
+    kr_items: List[dict],
+    etf_items: List[dict],
+    path: str = DATA_PATH,
+) -> str:
+    """Load-merge-save data/latest.json while preserving existing usInfra."""
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
-    data = {}
+    data: dict = {}
     if p.exists():
         try:
             data = json.loads(p.read_text(encoding="utf-8"))
         except Exception:
             data = {}
 
-    kst_now = datetime.now(timezone(timedelta(hours=9))).strftime("%Y-%m-%d %H:%M KST")
+    kst_now = datetime.now(KST).strftime("%Y-%m-%d %H:%M KST")
     data["updatedAt"] = kst_now
     data.setdefault("usInfra", [])
     data["krInfra"] = kr_items
     data["etfStatus"] = etf_items
+
     p.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"[INFO] Saved merged {p} (usInfra preserved: {len(data['usInfra'])}, krInfra: {len(kr_items)}, etfStatus: {len(etf_items)})")
+    return kst_now
 
 
-def send_telegram(text):
-    if not TELEGRAM_TOKEN or not TELEGRAM_CHAT_ID:
-        print("[WARN] Telegram secrets missing. Printing message:")
-        print(text)
+def chunk_text(text: str, max_len: int = TELEGRAM_MAX_CHUNK) -> List[str]:
+    if len(text) <= max_len:
+        return [text]
+    chunks: List[str] = []
+    cur: List[str] = []
+    cur_len = 0
+    for line in text.splitlines(keepends=True):
+        if cur_len + len(line) > max_len and cur:
+            chunks.append("".join(cur).rstrip())
+            cur, cur_len = [], 0
+        cur.append(line)
+        cur_len += len(line)
+    if cur:
+        chunks.append("".join(cur).rstrip())
+    return chunks
+
+
+def send_telegram_message(text: str) -> None:
+    token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+    chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+    if not token or not chat_id:
+        print("[INFO] Telegram secrets not set; skipping send.")
         return
 
-    url = "https://api.telegram.org/bot" + TELEGRAM_TOKEN + "/sendMessage"
-    max_len = 3800
-    chunks = []
-    cur = ""
-    for line in text.splitlines(True):
-        if len(cur) + len(line) > max_len:
-            chunks.append(cur)
-            cur = line
-        else:
-            cur += line
-    if cur:
-        chunks.append(cur)
-
-    for idx, chunk in enumerate(chunks, 1):
-        resp = requests.post(
-            url,
-            json={
-                "chat_id": TELEGRAM_CHAT_ID,
-                "text": chunk,
-                "disable_web_page_preview": True,
-            },
-            timeout=20,
-        )
+    url = "https://api.telegram.org/bot" + token + "/sendMessage"
+    for idx, chunk in enumerate(chunk_text(text), start=1):
+        resp = requests.post(url, json={"chat_id": chat_id, "text": chunk}, timeout=20)
         if not resp.ok:
-            raise RuntimeError("Telegram failed chunk %d: %s %s" % (idx, resp.status_code, resp.text))
-        time.sleep(0.3)
+            print(f"[WARN] Telegram chunk {idx} failed: {resp.status_code} {resp.text}")
 
 
-def make_kr_item(sym, label, df):
-    close = df["Close"]
-    vol = df["Volume"]
-    price = float(close.iloc[-1])
-    prev = float(close.iloc[-2]) if len(close) >= 2 else price
-    chg_pct = (price / prev - 1.0) * 100.0 if prev > 0 else 0.0
-    ma20 = float(close.rolling(20).mean().iloc[-1])
-    ma60 = float(close.rolling(60).mean().iloc[-1])
-    rsi = calc_rsi(close, 14)
-    vol_avg = float(vol.iloc[-21:-1].mean())
-    vol_ratio = float(vol.iloc[-1]) / vol_avg if vol_avg > 0 else 1.0
-
-    near_ma20 = (price >= ma20 * 0.98) and (price <= ma20 * 1.02)
-    if price > ma60 and (rsi <= 38 or near_ma20):
-        status = "PULLBACK"
-        reason = "60일선 위 상승 흐름에서 단기 조정(눌림목)"
-    elif price > ma60:
-        status = "WATCH"
-        reason = "60일선 위 상승 추세 유지 중, 눌림 대기"
-    else:
-        status = "WEAK"
-        reason = "60일선 아래 조정 구간, 관망 권장"
-
-    hist_df = close.iloc[-60:]
-    history = [
-        {"date": pd.to_datetime(idx).strftime("%Y-%m-%d"), "close": round(float(val), 0)}
-        for idx, val in hist_df.items()
+def build_report(kst_now: str, kr_items: List[dict], etf_items: List[dict]) -> str:
+    pullbacks = [x for x in kr_items if x["status"] in ("PULLBACK", "BREAKOUT")]
+    core_below = [
+        e for e in etf_items
+        if e["name"].startswith("[지수]") and e["ma200"] > 0 and not e["above"]
     ]
-    return {
-        "ticker": sym,
-        "name": label,
-        "market": "KR",
-        "status": status,
-        "price": round(price, 0),
-        "chgPct": round(chg_pct, 2),
-        "rsi": round(rsi, 1),
-        "volRatio": round(vol_ratio, 2),
-        "stopPct": 5,
-        "targetPct": 10,
-        "reason": reason,
-        "history": history,
-    }
 
-
-def main():
-    kst_now = datetime.now(timezone.utc) + timedelta(hours=9)
-    date_str = kst_now.strftime("%Y-%m-%d")
-
-    kr_tickers, name_map = get_kr_top_stocks()
-    etf_set = set(PENSION_ETFS.keys())
-    all_tickers = list(dict.fromkeys(list(PENSION_ETFS.keys()) + kr_tickers))
-    print("Downloading %d tickers..." % len(all_tickers))
-    ohlcv_map = download_all(all_tickers, etf_set)
-
-    lines = ["[연금·IRP·ISA + 국내 전종목 리포트] %s" % date_str]
-
-    etf_items = []
-    lines.append("")
-    lines.append("1) 연금저축 · IRP ETF (15개 · 200일선 체크)")
-    for sym, label in PENSION_ETFS.items():
-        df = ohlcv_map.get(sym)
-        if df is None or df.empty:
-            lines.append("• %s: 데이터 없음" % label)
-            continue
-        price = float(df["Close"].iloc[-1])
-        if len(df) < 200:
-            lines.append("• %s: %s원 | 200일선 집계중" % (label, "{:,.0f}".format(price)))
-            etf_items.append({
-                "ticker": sym,
-                "name": label,
-                "price": round(price, 0),
-                "ma200": 0,
-                "gapPct": 0.0,
-                "above": True,
-            })
-            continue
-        ma200 = float(df["Close"].rolling(200).mean().iloc[-1])
-        diff = (price / ma200 - 1.0) * 100.0
-        above = price >= ma200
-        status = "정상(정액적립)" if above else "200일선 하회(추가적립 관심)"
-        lines.append("• %s: %s원 (200일선 대비 %+.1f%%) | %s" % (label, "{:,.0f}".format(price), diff, status))
-        etf_items.append({
-            "ticker": sym,
-            "name": label,
-            "price": round(price, 0),
-            "ma200": round(ma200, 0),
-            "gapPct": round(diff, 2),
-            "above": above,
-        })
-
-    kr_items = []
-    lines.append("")
-    lines.append("2) 국내 AI 인프라·전력·반도체 상시 체크 (14종목)")
-    for sym, label in CORE_INFRA_KR.items():
-        df = ohlcv_map.get(sym)
-        if df is None or len(df) < 60:
-            lines.append("• %s: 데이터 부족" % label)
-            continue
-        item = make_kr_item(sym, label, df)
-        kr_items.append(item)
-        tag = "ISA 눌림목" if item["status"] == "PULLBACK" else ("상승추세" if item["status"] == "WATCH" else "조정·관망")
-        lines.append("• %s: %s원 (RSI %.0f) | %s" % (label, "{:,.0f}".format(item["price"]), item["rsi"], tag))
-
-    isa_hits = []
-    for sym in kr_tickers:
-        df = ohlcv_map.get(sym)
-        if df is None or len(df) < 65:
-            continue
-        item = make_kr_item(sym, name_map.get(sym, sym), df)
-        if item["status"] == "PULLBACK":
-            stop_p = item["price"] * 0.95
-            tp_p = item["price"] * 1.10
-            isa_hits.append((item["rsi"], sym, item["name"], item["price"], stop_p, tp_p))
-            if sym not in CORE_INFRA_KR and len(kr_items) < 35:
-                kr_items.append(item)
-
-    save_dashboard_kr(kr_items, etf_items)
-
-    isa_hits.sort(key=lambda x: x[0])
-    lines.append("")
-    lines.append("3) 중개형 ISA 눌림목 스윙 후보 (%d개)" % len(isa_hits))
-    lines.append("(60일선 위 + RSI 38 이하 또는 20일선 ±2%)")
-    if isa_hits:
-        for rsi, sym, name, price, stop_p, tp_p in isa_hits[:20]:
-            lines.append(
-                "• %s (%s): %s원 | RSI %.0f | 손절 %s / 목표 %s"
-                % (name, sym.split(".")[0], "{:,.0f}".format(price), rsi, "{:,.0f}".format(stop_p), "{:,.0f}".format(tp_p))
-            )
-        if len(isa_hits) > 20:
-            rest = ", ".join(x[2] for x in isa_hits[20:])
-            lines.append("  외 %d개: %s" % (len(isa_hits) - 20, rest))
+    lines = [
+        f"KR ISA · 연금/IRP 스캐너 ({kst_now})",
+        "",
+        "[KR 중개형 ISA 눌림목·돌파 후보]",
+    ]
+    if pullbacks:
+        for x in pullbacks:
+            code = x["ticker"].replace(".KS", "").replace(".KQ", "")
+            tag = "매수(돌파)" if x["status"] == "BREAKOUT" else "매수(눌림목)"
+            lines.append(f"- {tag} {x['name']}({code}) {x['price']:,.0f}원 | RSI {x['rsi']:.1f} | {x['reason']}")
     else:
-        lines.append("• 오늘은 없음")
+        lines.append("- 오늘은 조건 충족 종목이 없습니다.")
 
-    lines.append("")
-    lines.append("요약: 전체 스캔 %d종목 | 수신 성공 %d종목 | ETF %d개 | ISA 후보 %d개" % (len(kr_tickers), len(ohlcv_map), len(etf_items), len(isa_hits)))
+    lines.extend(["", "[연금·IRP 지수 ETF 추가적립 체크]"])
+    if core_below:
+        for e in core_below:
+            lines.append(f"- 추가적립 찬스: {e['name']} ({e['price']:,.0f}원, 200일선 {e['gapPct']:+.1f}%)")
+    else:
+        lines.append("- 오늘은 추가적립 대상 지수 없음 · 평소대로 정액적립")
 
-    msg = "\n".join(lines)
-    print(msg)
-    send_telegram(msg)
+    lines.extend(["", "[전체 ETF 200일선 상태]"])
+    for e in etf_items:
+        if e["ma200"] <= 0:
+            lines.append(f"- {e['name']}: {e['price']:,.0f}원 (집계중/신규)")
+        else:
+            pos = "위" if e["above"] else "아래"
+            lines.append(f"- {e['name']}: {e['price']:,.0f}원 (200일선 {pos} {e['gapPct']:+.1f}%)")
+
+    return "\n".join(lines)
+
+
+def main() -> int:
+    print("Downloading CORE_INFRA_KR data...")
+    kr_tickers = [t for t, _, _ in CORE_INFRA_KR]
+    kr_data = download_ohlcv(kr_tickers, period="18mo", min_len=2)
+
+    print("Downloading PENSION_ETFS data (min_len=1)...")
+    etf_tickers = [t for t, _ in PENSION_ETFS]
+    etf_data = download_ohlcv(etf_tickers, period="18mo", min_len=1)
+
+    if not kr_data and not etf_data:
+        print("[ERROR] No KR/ETF market data downloaded. Aborting.")
+        return 1
+
+    kr_items = scan_kr_infra(kr_data)
+    etf_items = scan_pension_etfs(etf_data)
+    kst_now = save_dashboard_kr(kr_items, etf_items, DATA_PATH)
+
+    report = build_report(kst_now, kr_items, etf_items)
+    print("\n" + report)
+    send_telegram_message(report)
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
+```
