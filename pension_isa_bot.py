@@ -1,4 +1,4 @@
-```python
+
 #!/usr/bin/env python3
 """
 pension_isa_bot.py — KR Broker ISA Pullback Scanner & Pension/IRP ETF 200-Day MA Bot
@@ -373,4 +373,3 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
-```
