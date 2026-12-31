@@ -179,8 +179,24 @@
 
       <!-- Pension / IRP ETF 200-day MA Status -->
       <div class="space-y-3">
-        <h2 class="text-base font-bold text-slate-100 px-0.5">연금 · IRP ETF 200일선 상태</h2>
-        <div id="list-etf-status" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5"></div>
+        <div class="flex items-center justify-between px-0.5">
+          <h2 class="text-base font-bold text-slate-100">연금 · IRP ETF 200일선</h2>
+          <span id="etf-total-count" class="text-xs text-slate-400"></span>
+        </div>
+
+        <!-- 1-Glance Summary Card -->
+        <div id="etf-summary-card" class="card p-3.5 text-xs leading-relaxed"></div>
+
+        <!-- Role Filter Pills -->
+        <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+          <button type="button" data-etf-role="ALL" class="etf-role-btn chip-active shrink-0 rounded-full border border-slate-700 px-3 py-1 text-xs">전체</button>
+          <button type="button" data-etf-role="core" class="etf-role-btn shrink-0 rounded-full border border-slate-700 bg-slate-800 px-3 py-1 text-xs text-slate-300">지수</button>
+          <button type="button" data-etf-role="mixed" class="etf-role-btn shrink-0 rounded-full border border-slate-700 bg-slate-800 px-3 py-1 text-xs text-slate-300">혼합</button>
+          <button type="button" data-etf-role="parking" class="etf-role-btn shrink-0 rounded-full border border-slate-700 bg-slate-800 px-3 py-1 text-xs text-slate-300">파킹</button>
+          <button type="button" data-etf-role="theme" class="etf-role-btn shrink-0 rounded-full border border-slate-700 bg-slate-800 px-3 py-1 text-xs text-slate-300">테마</button>
+        </div>
+
+        <div id="list-etf-status" class="space-y-2"></div>
       </div>
     </section>
 
@@ -582,6 +598,7 @@
       overlays: { ma20: true, ma50: true, ma60: false, ma200: true, levels: true },
       btMarket: "US",
       btPeriod: "5Y",
+      etfRoleFilter: "ALL",
       priceChart: null,
       rsiChart: null,
       equityChart: null
@@ -896,29 +913,113 @@
         ? krCandidates.map(stockCardHtml).join("")
         : `<div class="card p-4 text-xs text-slate-400">오늘 조건에 맞는 한국 종목이 없습니다.</div>`;
 
-      document.getElementById("list-etf-status").innerHTML = state.etfStatus.map((e) => {
-        const badgeCls = e.above
-          ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
-          : "bg-amber-500/20 text-amber-300 border border-amber-500/30";
-        const badgeTxt = e.above ? "200일선 위" : "200일선 아래";
-        const actionLine = e.above ? "평소대로 정액적립" : "추가적립 기회";
-        const gapStr = (e.gapPct >= 0 ? "+" : "") + Number(e.gapPct).toFixed(1) + "%";
+      renderEtfSection();
+    }
+
+    function detectEtfRole(item) {
+      const name = String(item.name || "");
+      if (name.startsWith("[지수]")) return "core";
+      if (name.startsWith("[혼합]")) return "mixed";
+      if (name.startsWith("[파킹]")) return "parking";
+      if (name.startsWith("[테마]")) return "theme";
+      const code = String(item.ticker || "").replace(/\.(KS|KQ)$/i, "");
+      if (["360750", "133690", "458730", "411060", "102110"].includes(code)) return "core";
+      if (["438100", "490490"].includes(code)) return "mixed";
+      if (code === "489030") return "parking";
+      return "theme";
+    }
+
+    function getEtfRoleMeta(role) {
+      if (role === "core") return { label: "지수", cls: "bg-sky-500/20 text-sky-300 border border-sky-500/30" };
+      if (role === "mixed") return { label: "혼합", cls: "bg-violet-500/20 text-violet-300 border border-violet-500/30" };
+      if (role === "parking") return { label: "파킹", cls: "bg-slate-700/70 text-slate-300 border border-slate-600/60" };
+      return { label: "테마", cls: "bg-amber-500/15 text-amber-300 border border-amber-500/30" };
+    }
+
+    function getEtfActionMeta(role, item) {
+      const ma200 = toFiniteNum(item.ma200, 0);
+      if (ma200 <= 0) {
+        return { text: "집계중", cls: "bg-slate-800 text-slate-400 border border-slate-700" };
+      }
+      const above = Boolean(item.above);
+      if (role === "core") {
+        return above
+          ? { text: "정액적립", cls: "bg-slate-800 text-slate-200 border border-slate-700" }
+          : { text: "추가적립", cls: "bg-emerald-500/25 text-emerald-200 border border-emerald-400/50" };
+      }
+      if (role === "mixed") {
+        return { text: "IRP 30%", cls: "bg-violet-500/15 text-violet-200 border border-violet-500/30" };
+      }
+      if (role === "parking") {
+        return { text: "대기자금", cls: "bg-slate-800/80 text-slate-400 border border-slate-700/70" };
+      }
+      return above
+        ? { text: "추격주의", cls: "bg-rose-500/15 text-rose-300 border border-rose-500/30" }
+        : { text: "소액분할", cls: "bg-amber-500/20 text-amber-200 border border-amber-500/35" };
+    }
+
+    function stripEtfPrefix(name) {
+      return String(name || "").replace(/^\[(지수|혼합|파킹|테마)\]\s*/, "");
+    }
+
+    function renderEtfSection() {
+      const enriched = state.etfStatus.map((e) => {
+        const role = detectEtfRole(e);
+        return { raw: e, role, roleMeta: getEtfRoleMeta(role), action: getEtfActionMeta(role, e) };
+      });
+
+      const coreBelow = enriched.filter((x) => x.role === "core" && toFiniteNum(x.raw.ma200, 0) > 0 && !x.raw.above);
+      const summaryEl = document.getElementById("etf-summary-card");
+      if (summaryEl) {
+        if (coreBelow.length > 0) {
+          const names = coreBelow.map((x) => stripEtfPrefix(x.raw.name)).join(" · ");
+          summaryEl.className = "card p-3.5 text-xs leading-relaxed border-emerald-500/40 bg-emerald-500/10 text-emerald-100";
+          summaryEl.innerHTML = `<span class="font-bold text-emerald-300">오늘 ETF 한눈에 · 추가적립 찬스</span><br/>${names}`;
+        } else {
+          summaryEl.className = "card p-3.5 text-xs leading-relaxed text-slate-300";
+          summaryEl.innerHTML = `<span class="font-bold text-slate-100">오늘 ETF 한눈에</span> · 오늘은 추가적립 대상 지수 없음 · 평소대로 정액적립`;
+        }
+      }
+
+      const filtered = state.etfRoleFilter === "ALL"
+        ? enriched
+        : enriched.filter((x) => x.role === state.etfRoleFilter);
+
+      const cntEl = document.getElementById("etf-total-count");
+      if (cntEl) cntEl.textContent = `${filtered.length}/${enriched.length}개`;
+
+      const listEl = document.getElementById("list-etf-status");
+      if (!listEl) return;
+      if (!filtered.length) {
+        listEl.innerHTML = `<div class="card p-4 text-center text-xs text-slate-400">선택한 분류의 ETF가 없습니다.</div>`;
+        return;
+      }
+
+      listEl.innerHTML = filtered.map(({ raw: e, roleMeta, action }) => {
+        const ma200 = toFiniteNum(e.ma200, 0);
+        const gapNum = toFiniteNum(e.gapPct, 0);
+        const gapTxt = ma200 <= 0 ? "신규" : `${gapNum >= 0 ? "+" : ""}${gapNum.toFixed(1)}%`;
+        const gapCls = ma200 <= 0 ? "text-slate-500" : (e.above ? "text-emerald-400" : "text-amber-300");
+        const shortName = stripEtfPrefix(e.name);
         return `
-          <div class="card p-4 space-y-2.5">
-            <div class="flex items-start justify-between gap-2">
-              <div class="min-w-0">
-                <p class="truncate text-sm font-bold text-slate-100">${e.name}</p>
-                <p class="text-[11px] text-slate-400 mt-0.5">₩${Math.round(e.price).toLocaleString("ko-KR")} (${gapStr})</p>
-              </div>
-              <span class="shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${badgeCls}">${badgeTxt}</span>
+          <div class="card px-3.5 py-2.5 flex items-center justify-between gap-2.5">
+            <div class="flex items-center gap-2 min-w-0 flex-1">
+              <span class="shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${roleMeta.cls}">${roleMeta.label}</span>
+              <span class="truncate text-xs sm:text-sm font-semibold text-slate-100">${shortName}</span>
             </div>
-            <p class="text-xs text-slate-300">${actionLine}</p>
+            <div class="flex items-center gap-2 shrink-0 text-right">
+              <div class="leading-tight">
+                <p class="text-xs font-bold text-slate-100">₩${Math.round(toFiniteNum(e.price, 0)).toLocaleString("ko-KR")}</p>
+                <p class="text-[10px] font-semibold ${gapCls}">200일 ${gapTxt}</p>
+              </div>
+              <span class="w-[62px] text-center rounded-full px-2 py-1 text-[10px] font-bold ${action.cls}">${action.text}</span>
+            </div>
           </div>
         `;
       }).join("");
     }
 
-    function renderInfraTab() {
+        function renderInfraTab() {
       const q = state.infraSearch.trim().toLowerCase();
       const filterFn = (item) => {
         if (state.infraStatus !== "ALL" && item.status !== state.infraStatus) return false;
@@ -1515,6 +1616,18 @@
 
     ["calc-account", "calc-risk", "calc-stop", "calc-target"].forEach((id) => {
       document.getElementById(id).addEventListener("input", updateCalculator);
+    });
+
+    document.querySelectorAll(".etf-role-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.etfRoleFilter = btn.getAttribute("data-etf-role");
+        document.querySelectorAll(".etf-role-btn").forEach((b) => {
+          b.classList.toggle("chip-active", b === btn);
+          b.classList.toggle("bg-slate-800", b !== btn);
+          b.classList.toggle("text-slate-300", b !== btn);
+        });
+        renderEtfSection();
+      });
     });
 
     document.querySelectorAll(".qt-btn").forEach((btn) => {
