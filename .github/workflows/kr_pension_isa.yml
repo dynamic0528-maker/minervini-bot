@@ -3,7 +3,10 @@ name: KR Pension & ISA Report
 on:
   schedule:
     - cron: '30 7 * * 1-5'   # 평일 오후 4시 30분 (한국시간)
-  workflow_dispatch:          # 직접 버튼 눌러 실행 가능
+  workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   run:
@@ -23,3 +26,14 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python pension_isa_bot.py
+
+      - name: Commit updated dashboard JSON
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add data/latest.json || true
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: update KR dashboard data"
+            git pull --rebase origin main
+            git push origin main
+          fi
