@@ -409,11 +409,11 @@
                   <th class="px-3.5 py-2.5 font-medium">전략 / 청산 규칙</th>
                   <th class="px-3 py-2.5 font-medium text-right">거래수</th>
                   <th class="px-3 py-2.5 font-medium text-right">승률</th>
+                  <th class="px-3 py-2.5 font-medium text-right">평균수익/손실</th>
                   <th class="px-3 py-2.5 font-medium text-right">PF</th>
                   <th class="px-3 py-2.5 font-medium text-right">기대값</th>
                   <th class="px-3 py-2.5 font-medium text-right">MDD</th>
-                  <th class="px-3 py-2.5 font-medium text-right">누적 수익(순)</th>
-                  <th class="px-3 py-2.5 font-medium text-right">세후 추정</th>
+                  <th class="px-3 py-2.5 font-medium text-right">누적 수익</th>
                 </tr>
               </thead>
               <tbody id="bt-table-body" class="divide-y divide-slate-800/80"></tbody>
@@ -985,18 +985,98 @@
       document.getElementById("out-target-profit").textContent = `+${fmtMoney(item.market, expectedProfit)} (${rMultiple.toFixed(1)}R)`;
     }
 
-    function renderBacktestTab() {
-      const bt = state.backtest[state.btMarket];
-      if (!bt) return;
-      document.getElementById("bt-bench-label").textContent = "기준: " + bt.benchmarkName;
+    function toFiniteNum(val, fallback = 0) {
+      const n = Number(val);
+      return Number.isFinite(n) ? n : fallback;
+    }
 
-      const best = bt.strategies.filter((s) => !s.isBench).reduce((a, b) => (b.netRet > a.netRet ? b : a));
-      const bench = bt.strategies.find((s) => s.isBench);
-      document.getElementById("bt-summary-line").textContent =
-        `${best.name} 전략이 수익률 ${best.netRet >= 0 ? "+" : ""}${best.netRet.toFixed(1)}% · 최대하락(MDD) ${best.mdd.toFixed(1)}%로 가장 높았고, ${bt.benchmarkName}(${bench.netRet >= 0 ? "+" : ""}${bench.netRet.toFixed(1)}%, MDD ${bench.mdd.toFixed(1)}%)과 비교됩니다.`;
+    function calcCurveStats(curve) {
+      if (!Array.isArray(curve) || curve.length < 2) return { ret: 0, mdd: 0 };
+      const clean = curve.map((v) => toFiniteNum(v, NaN)).filter((v) => Number.isFinite(v) && v > 0);
+      if (clean.length < 2) return { ret: 0, mdd: 0 };
+      const ret = (clean[clean.length - 1] / clean[0] - 1) * 100;
+      let peak = clean[0];
+      let mdd = 0;
+      for (let i = 0; i < clean.length; i++) {
+        if (clean[i] > peak) peak = clean[i];
+        const dd = (clean[i] / peak - 1) * 100;
+        if (dd < mdd) mdd = dd;
+      }
+      return { ret, mdd };
+    }
+
+    function normalizeStrategyRow(row, idx) {
+      const fallbackColors = ["#38bdf8", "#10b981", "#f59e0b", "#a78bfa", "#f472b6"];
+      const ret = toFiniteNum(
+        row.totalReturn !== undefined ? row.totalReturn :
+        row.netRet !== undefined ? row.netRet :
+        row.cumReturn !== undefined ? row.cumReturn : row.return,
+        0
+      );
+      const rawPf = row.profitFactor !== undefined ? row.profitFactor : row.pf;
+      const pf = rawPf === undefined || rawPf === null ? null : toFiniteNum(rawPf, null);
+      const avgWin = row.avgWin !== undefined && row.avgWin !== null ? toFiniteNum(row.avgWin, null) : null;
+      const avgLoss = row.avgLoss !== undefined && row.avgLoss !== null ? toFiniteNum(row.avgLoss, null) : null;
+      return {
+        name: row.name || `전략 ${idx + 1}`,
+        color: row.color || fallbackColors[idx % fallbackColors.length],
+        trades: toFiniteNum(row.trades, 0),
+        winRate: toFiniteNum(row.winRate, 0),
+        avgWin,
+        avgLoss,
+        pf,
+        expectancy: toFiniteNum(row.expectancy, 0),
+        totalReturn: ret,
+        mdd: toFiniteNum(row.mdd, 0),
+        curve: Array.isArray(row.curve) ? row.curve.map((v) => toFiniteNum(v, null)) : [],
+        isBench: Boolean(row.isBench)
+      };
+    }
+
+    function renderBacktestTab() {
+      const bt = state.backtest && state.backtest[state.btMarket];
+      const summaryEl = document.getElementById("bt-summary-line");
+      const cardsEl = document.getElementById("bt-core-cards");
+      const tbodyEl = document.getElementById("bt-table-body");
+      const benchLabelEl = document.getElementById("bt-bench-label");
+
+      if (!bt || !Array.isArray(bt.strategies) || bt.strategies.length === 0) {
+        if (benchLabelEl) benchLabelEl.textContent = "기준: -";
+        if (summaryEl) summaryEl.textContent = "표시할 백테스트 전략 데이터가 아직 없습니다. GitHub Actions 백테스트 워크플로를 실행해 주세요.";
+        if (cardsEl) cardsEl.innerHTML = `<div class="card p-4 text-xs text-slate-400 sm:col-span-2">백테스트 결과(strategies)가 비어 있습니다.</div>`;
+        if (tbodyEl) tbodyEl.innerHTML = `<tr><td colspan="8" class="px-3.5 py-4 text-center text-slate-400">데이터가 없습니다.</td></tr>`;
+        if (state.equityChart) {
+          state.equityChart.destroy();
+          state.equityChart = null;
+        }
+        return;
+      }
+
+      const benchName = bt.benchmarkName || (state.btMarket === "US" ? "SPY" : "TIGER 200");
+      benchLabelEl.textContent = "기준: " + benchName;
+
+      const normRows = bt.strategies.map((r, i) => normalizeStrategyRow(r, i));
+      const activeStrategies = normRows.filter((r) => !r.isBench);
+      const benchRow = normRows.find((r) => r.isBench);
+      const benchCurve = Array.isArray(bt.benchmarkCurve) ? bt.benchmarkCurve.map((v) => toFiniteNum(v, null)) : [];
+      const benchCurveStats = calcCurveStats(benchCurve);
+      const benchRet = benchRow ? benchRow.totalReturn : benchCurveStats.ret;
+      const benchMdd = benchRow ? benchRow.mdd : benchCurveStats.mdd;
+
+      if (typeof bt.summary === "string" && bt.summary.trim()) {
+        summaryEl.textContent = bt.summary;
+      } else if (activeStrategies.length > 0) {
+        const best = activeStrategies.reduce((a, b) => (b.totalReturn > a.totalReturn ? b : a), activeStrategies[0]);
+        const bRetTxt = (best.totalReturn >= 0 ? "+" : "") + best.totalReturn.toFixed(1) + "%";
+        const refRetTxt = (benchRet >= 0 ? "+" : "") + benchRet.toFixed(1) + "%";
+        summaryEl.textContent =
+          `${best.name} 전략이 수익률 ${bRetTxt} · 최대하락(MDD) ${best.mdd.toFixed(1)}%로 가장 높았고, ${benchName}(${refRetTxt}, MDD ${benchMdd.toFixed(1)}%)과 비교됩니다.`;
+      } else {
+        summaryEl.textContent = `${benchName} 기준 수익률 ${(benchRet >= 0 ? "+" : "") + benchRet.toFixed(1)}% (MDD ${benchMdd.toFixed(1)}%)`;
+      }
 
       // Core 3-metric cards (승률 · 수익률 · 최대하락)
-      document.getElementById("bt-core-cards").innerHTML = bt.strategies.map((row) => `
+      cardsEl.innerHTML = normRows.map((row) => `
         <div class="card p-4 space-y-3 ${row.isBench ? "opacity-85" : ""}">
           <div class="flex items-center gap-2">
             <span class="h-2.5 w-2.5 rounded-full shrink-0" style="background:${row.color}"></span>
@@ -1005,62 +1085,82 @@
           <div class="grid grid-cols-3 gap-2 text-center">
             <div class="rounded-lg bg-slate-900/90 py-2">
               <p class="text-[10px] text-slate-400">승률</p>
-              <p class="text-sm font-bold text-slate-100 mt-0.5">${Number(row.winRate).toFixed(1)}%</p>
+              <p class="text-sm font-bold text-slate-100 mt-0.5">${row.winRate.toFixed(1)}%</p>
             </div>
             <div class="rounded-lg bg-slate-900/90 py-2">
               <p class="text-[10px] text-slate-400">수익률</p>
-              <p class="text-sm font-bold mt-0.5 ${row.netRet >= 0 ? "text-emerald-400" : "text-rose-400"}">${row.netRet >= 0 ? "+" : ""}${Number(row.netRet).toFixed(1)}%</p>
+              <p class="text-sm font-bold mt-0.5 ${row.totalReturn >= 0 ? "text-emerald-400" : "text-rose-400"}">${row.totalReturn >= 0 ? "+" : ""}${row.totalReturn.toFixed(1)}%</p>
             </div>
             <div class="rounded-lg bg-slate-900/90 py-2">
               <p class="text-[10px] text-slate-400">최대하락</p>
-              <p class="text-sm font-bold text-rose-400 mt-0.5">${Number(row.mdd).toFixed(1)}%</p>
+              <p class="text-sm font-bold text-rose-400 mt-0.5">${row.mdd.toFixed(1)}%</p>
             </div>
           </div>
         </div>
       `).join("");
 
       // Full Table inside collapsible <details>
-      document.getElementById("bt-table-body").innerHTML = bt.strategies.map((row) => {
-        const pfTxt = row.pf >= 100 ? "B&H" : Number(row.pf).toFixed(2);
-        const expTxt = (row.expectancy >= 0 ? "+" : "") + Number(row.expectancy).toFixed(2) + "%";
+      tbodyEl.innerHTML = normRows.map((row) => {
+        const pfTxt = row.isBench || row.pf === null || row.pf >= 100 ? (row.isBench ? "B&H" : "-") : row.pf.toFixed(2);
+        const avgWinTxt = row.avgWin !== null ? `${row.avgWin >= 0 ? "+" : ""}${row.avgWin.toFixed(1)}%` : "-";
+        const avgLossTxt = row.avgLoss !== null ? `${row.avgLoss.toFixed(1)}%` : "-";
+        const avgPairTxt = row.avgWin !== null || row.avgLoss !== null ? `${avgWinTxt} / ${avgLossTxt}` : "-";
+        const expTxt = (row.expectancy >= 0 ? "+" : "") + row.expectancy.toFixed(2) + "%";
         return `
           <tr class="${row.isBench ? "bg-slate-900/50 text-slate-300" : "hover:bg-slate-800/40"}">
             <td class="px-3.5 py-2.5 font-medium whitespace-nowrap">
               <span class="inline-block h-2 w-2 rounded-full mr-1.5" style="background:${row.color}"></span>${row.name}
             </td>
             <td class="px-3 py-2.5 text-right">${row.trades}</td>
-            <td class="px-3 py-2.5 text-right">${Number(row.winRate).toFixed(1)}%</td>
+            <td class="px-3 py-2.5 text-right">${row.winRate.toFixed(1)}%</td>
+            <td class="px-3 py-2.5 text-right text-slate-300 whitespace-nowrap">${avgPairTxt}</td>
             <td class="px-3 py-2.5 text-right">${pfTxt}</td>
             <td class="px-3 py-2.5 text-right">${expTxt}</td>
-            <td class="px-3 py-2.5 text-right text-rose-400">${Number(row.mdd).toFixed(1)}%</td>
-            <td class="px-3 py-2.5 text-right font-semibold ${row.netRet >= 0 ? "text-emerald-400" : "text-rose-400"}">${row.netRet >= 0 ? "+" : ""}${Number(row.netRet).toFixed(1)}%</td>
-            <td class="px-3 py-2.5 text-right text-sky-300">${row.afterTax >= 0 ? "+" : ""}${Number(row.afterTax).toFixed(1)}%</td>
+            <td class="px-3 py-2.5 text-right text-rose-400">${row.mdd.toFixed(1)}%</td>
+            <td class="px-3 py-2.5 text-right font-semibold ${row.totalReturn >= 0 ? "text-emerald-400" : "text-rose-400"}">${row.totalReturn >= 0 ? "+" : ""}${row.totalReturn.toFixed(1)}%</td>
           </tr>
         `;
       }).join("");
 
-      const datasets = bt.strategies.filter((s) => !s.isBench).map((s) => ({
-        label: s.name,
-        data: s.curve,
-        borderColor: s.color,
-        borderWidth: 2,
-        pointRadius: 0,
-        tension: 0.2
-      }));
-      datasets.push({
-        label: bt.benchmarkName,
-        data: bt.benchmarkCurve,
-        borderColor: "#94a3b8",
-        borderDash: [5, 4],
-        borderWidth: 1.8,
-        pointRadius: 0,
-        tension: 0.2
-      });
+      const rawLabels = Array.isArray(state.backtest.labels) ? state.backtest.labels : [];
+      const maxLen = Math.max(
+        rawLabels.length,
+        benchCurve.length,
+        ...activeStrategies.map((s) => s.curve.length),
+        0
+      );
+      const chartLabels = rawLabels.length >= maxLen
+        ? rawLabels.slice(0, maxLen)
+        : rawLabels.concat(Array.from({ length: maxLen - rawLabels.length }, (_, i) => `T+${rawLabels.length + i}`));
+
+      const datasets = activeStrategies
+        .filter((s) => s.curve.length > 0)
+        .map((s) => ({
+          label: s.name,
+          data: s.curve.slice(0, maxLen),
+          borderColor: s.color,
+          borderWidth: 2,
+          pointRadius: 0,
+          tension: 0.2,
+          spanGaps: true
+        }));
+      if (benchCurve.length > 0) {
+        datasets.push({
+          label: benchName,
+          data: benchCurve.slice(0, maxLen),
+          borderColor: "#94a3b8",
+          borderDash: [5, 4],
+          borderWidth: 1.8,
+          pointRadius: 0,
+          tension: 0.2,
+          spanGaps: true
+        });
+      }
 
       if (state.equityChart) state.equityChart.destroy();
       state.equityChart = new Chart(document.getElementById("equity-chart").getContext("2d"), {
         type: "line",
-        data: { labels: state.backtest.labels, datasets },
+        data: { labels: chartLabels, datasets },
         options: {
           responsive: true,
           maintainAspectRatio: false,
