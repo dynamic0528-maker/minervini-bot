@@ -85,11 +85,12 @@
       </div>
 
       <!-- Desktop Tabs -->
-      <nav class="hidden md:flex items-center gap-1.5" aria-label="주요 메뉴">
-        <button type="button" data-tab="signals" class="desktop-tab rounded-xl border border-transparent px-3.5 py-2 text-sm font-medium text-slate-400 hover:text-slate-100">오늘 신호</button>
-        <button type="button" data-tab="infra" class="desktop-tab rounded-xl border border-transparent px-3.5 py-2 text-sm font-medium text-slate-400 hover:text-slate-100">인프라·전력</button>
-        <button type="button" data-tab="chart" class="desktop-tab rounded-xl border border-transparent px-3.5 py-2 text-sm font-medium text-slate-400 hover:text-slate-100">차트 상세</button>
-        <button type="button" data-tab="backtest" class="desktop-tab rounded-xl border border-transparent px-3.5 py-2 text-sm font-medium text-slate-400 hover:text-slate-100">백테스트</button>
+      <nav class="hidden md:flex items-center gap-1" aria-label="주요 메뉴">
+        <button type="button" data-tab="signals" class="desktop-tab rounded-xl border border-transparent px-3 py-2 text-sm font-medium text-slate-400 hover:text-slate-100">오늘 신호</button>
+        <button type="button" data-tab="infra" class="desktop-tab rounded-xl border border-transparent px-3 py-2 text-sm font-medium text-slate-400 hover:text-slate-100">인프라</button>
+        <button type="button" data-tab="quant" class="desktop-tab rounded-xl border border-transparent px-3 py-2 text-sm font-medium text-slate-400 hover:text-slate-100">퀀트</button>
+        <button type="button" data-tab="chart" class="desktop-tab rounded-xl border border-transparent px-3 py-2 text-sm font-medium text-slate-400 hover:text-slate-100">차트</button>
+        <button type="button" data-tab="backtest" class="desktop-tab rounded-xl border border-transparent px-3 py-2 text-sm font-medium text-slate-400 hover:text-slate-100">백테스트</button>
       </nav>
 
       <button type="button" id="btn-reload" class="shrink-0 rounded-xl border border-slate-700 bg-slate-800/80 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700">
@@ -221,6 +222,26 @@
         </div>
         <div id="infra-kr-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-3"></div>
       </div>
+    </section>
+
+    <!-- TAB: 퀀트 -->
+    <section id="tab-quant" class="hidden space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-2.5">
+        <div>
+          <h2 class="text-base font-bold text-slate-100">멀티팩터 퀀트 Top 10</h2>
+          <p id="quant-updated" class="text-[11px] text-slate-400">data/quant.json 확인 중...</p>
+        </div>
+        <div class="flex gap-1.5">
+          <button type="button" data-qt="US" class="qt-btn chip-active rounded-xl border border-slate-700 px-3.5 py-1.5 text-xs">US Top 10</button>
+          <button type="button" data-qt="KR" class="qt-btn rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-1.5 text-xs text-slate-300">KR Top 10</button>
+        </div>
+      </div>
+
+      <div class="card p-3.5">
+        <p class="text-xs font-medium text-slate-300">가치 25% · 퀄리티 35% · 모멘텀 40% (Top 10 균등 분산 · 월/분기 리밸런싱)</p>
+      </div>
+
+      <div id="quant-list" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
     </section>
 
     <!-- TAB 3: 차트 상세 -->
@@ -434,20 +455,24 @@
 
   <!-- Mobile Bottom Navigation -->
   <nav class="fixed bottom-0 inset-x-0 z-40 md:hidden border-t border-slate-800 bg-[#0b1120]/95 backdrop-blur px-2 pt-1.5 pb-[calc(0.45rem+env(safe-area-inset-bottom))]" aria-label="모바일 하단 메뉴">
-    <div class="grid grid-cols-4 gap-1">
-      <button type="button" data-tab="signals" class="tab-btn flex flex-col items-center gap-0.5 rounded-lg py-1.5 text-[11px] font-medium text-slate-400">
+    <div class="grid grid-cols-5 gap-0.5">
+      <button type="button" data-tab="signals" class="tab-btn flex flex-col items-center gap-0.5 rounded-lg py-1.5 text-[10px] font-medium text-slate-400">
         <span class="text-base leading-none">⚡</span>
         <span>오늘 신호</span>
       </button>
-      <button type="button" data-tab="infra" class="tab-btn flex flex-col items-center gap-0.5 rounded-lg py-1.5 text-[11px] font-medium text-slate-400">
+      <button type="button" data-tab="infra" class="tab-btn flex flex-col items-center gap-0.5 rounded-lg py-1.5 text-[10px] font-medium text-slate-400">
         <span class="text-base leading-none">🏭</span>
-        <span>인프라·전력</span>
+        <span>인프라</span>
       </button>
-      <button type="button" data-tab="chart" class="tab-btn flex flex-col items-center gap-0.5 rounded-lg py-1.5 text-[11px] font-medium text-slate-400">
+      <button type="button" data-tab="quant" class="tab-btn flex flex-col items-center gap-0.5 rounded-lg py-1.5 text-[10px] font-medium text-slate-400">
+        <span class="text-base leading-none">🏆</span>
+        <span>퀀트</span>
+      </button>
+      <button type="button" data-tab="chart" class="tab-btn flex flex-col items-center gap-0.5 rounded-lg py-1.5 text-[10px] font-medium text-slate-400">
         <span class="text-base leading-none">📈</span>
-        <span>차트 상세</span>
+        <span>차트</span>
       </button>
-      <button type="button" data-tab="backtest" class="tab-btn flex flex-col items-center gap-0.5 rounded-lg py-1.5 text-[11px] font-medium text-slate-400">
+      <button type="button" data-tab="backtest" class="tab-btn flex flex-col items-center gap-0.5 rounded-lg py-1.5 text-[10px] font-medium text-slate-400">
         <span class="text-base leading-none">🧪</span>
         <span>백테스트</span>
       </button>
@@ -538,6 +563,8 @@
       krInfra: PREVIEW_CORE_INFRA_KR.slice(),
       etfStatus: PREVIEW_ETF_STATUS.slice(),
       backtest: PREVIEW_BACKTEST,
+      quant: null,
+      quantMarket: "US",
       infraSearch: "",
       infraMarket: "ALL",
       infraStatus: "ALL",
@@ -589,8 +616,57 @@
       };
     }
 
+    function normalizeQuantItem(q, market) {
+      const score = toFiniteNum(q.score !== undefined ? q.score : q.composite, 0);
+      const valScore = toFiniteNum(q.valueScore !== undefined ? q.valueScore : q.value, 0);
+      const qualScore = toFiniteNum(q.qualityScore !== undefined ? q.qualityScore : q.quality, 0);
+      const momScore = toFiniteNum(q.momentumScore !== undefined ? q.momentumScore : q.momentum, 0);
+      const ret1m = toFiniteNum(q.ret1m, 0);
+      const aboveMa200 = q.aboveMa200 !== undefined ? Boolean(q.aboveMa200) : true;
+      const crashAlert = q.crashAlert !== undefined ? Boolean(q.crashAlert) : (ret1m <= -15 || !aboveMa200);
+      const isKr = market === "KR" || /\.(KS|KQ)$/i.test(String(q.ticker || ""));
+      return {
+        rank: toFiniteNum(q.rank, 0),
+        ticker: q.ticker || q.code || "",
+        code: q.code || String(q.ticker || "").replace(/\.(KS|KQ)$/i, ""),
+        name: q.name || q.ticker || "",
+        market: isKr ? "KR" : "US",
+        price: toFiniteNum(q.price, 0),
+        chgPct: ret1m,
+        rsi: 50,
+        volRatio: 1.0,
+        stopPct: isKr ? 5 : 7,
+        targetPct: isKr ? 10 : 15,
+        status: crashAlert ? "WEAK" : "PULLBACK",
+        score,
+        valueScore: valScore,
+        qualityScore: qualScore,
+        momentumScore: momScore,
+        ret1m,
+        aboveMa200,
+        crashAlert,
+        history: Array.isArray(q.history) ? q.history : [],
+        reason: crashAlert
+          ? `급락/추세이탈 주의 (1M ${ret1m >= 0 ? "+" : ""}${ret1m.toFixed(1)}%, ${aboveMa200 ? "200일선 위" : "200일선 아래"})`
+          : `퀀트 종합 ${score.toFixed(1)}점 · 1M ${ret1m >= 0 ? "+" : ""}${ret1m.toFixed(1)}% · ${aboveMa200 ? "200일선 위" : "200일선 아래"}`
+      };
+    }
+
     function allStocks() {
-      return state.usInfra.concat(state.krInfra);
+      const base = state.usInfra.concat(state.krInfra);
+      const seen = new Set(base.map((x) => x.ticker));
+      if (state.quant) {
+        const qList = []
+          .concat((state.quant.usTop10 || []).map((q) => normalizeQuantItem(q, "US")))
+          .concat((state.quant.krTop10 || []).map((q) => normalizeQuantItem(q, "KR")));
+        qList.forEach((item) => {
+          if (item.ticker && !seen.has(item.ticker)) {
+            seen.add(item.ticker);
+            base.push(item);
+          }
+        });
+      }
+      return base;
     }
 
     function fmtPrice(item, value) {
@@ -723,6 +799,18 @@
         }
       } catch (_) {}
 
+      try {
+        const res = await fetch("./data/quant.json", { cache: "no-store" });
+        if (res.ok) {
+          const json = await res.json();
+          if (Array.isArray(json.usTop10) || Array.isArray(json.krTop10)) {
+            state.quant = json;
+          }
+        }
+      } catch (_) {
+        state.quant = null;
+      }
+
       state.isLiveData = loadedLatest || loadedBt;
       updateBanner(loadedLatest, loadedBt);
       renderAll();
@@ -848,7 +936,19 @@
       const sel = document.getElementById("chart-ticker-select");
       const usOpts = state.usInfra.map((x) => `<option value="${x.ticker}">[US] ${x.name} (${x.ticker})</option>`).join("");
       const krOpts = state.krInfra.map((x) => `<option value="${x.ticker}">[KR] ${x.name} (${getCleanCode(x)})</option>`).join("");
-      sel.innerHTML = `<optgroup label="미국 인프라 · 전력 (15)">${usOpts}</optgroup><optgroup label="한국 인프라 · 전력 (14)">${krOpts}</optgroup>`;
+      let html = `<optgroup label="미국 인프라 · 전력 (15)">${usOpts}</optgroup><optgroup label="한국 인프라 · 전력 (14)">${krOpts}</optgroup>`;
+      if (state.quant) {
+        const infraTickers = new Set(state.usInfra.concat(state.krInfra).map((x) => x.ticker));
+        const qExtra = []
+          .concat((state.quant.usTop10 || []).map((q) => normalizeQuantItem(q, "US")))
+          .concat((state.quant.krTop10 || []).map((q) => normalizeQuantItem(q, "KR")))
+          .filter((x) => x.ticker && !infraTickers.has(x.ticker));
+        if (qExtra.length) {
+          const qOpts = qExtra.map((x) => `<option value="${x.ticker}">[퀀트/${x.market}] ${x.name} (${getCleanCode(x)})</option>`).join("");
+          html += `<optgroup label="퀀트 Top 10 추가 종목">${qOpts}</optgroup>`;
+        }
+      }
+      sel.innerHTML = html;
       if (allStocks().some((s) => s.ticker === state.selectedTicker)) {
         sel.value = state.selectedTicker;
       } else {
@@ -1177,14 +1277,63 @@
       });
     }
 
+    function renderQuantTab() {
+      const updatedEl = document.getElementById("quant-updated");
+      const listEl = document.getElementById("quant-list");
+      if (!state.quant) {
+        if (updatedEl) updatedEl.textContent = "연동 대기 중 (data/quant.json 없음)";
+        if (listEl) {
+          listEl.innerHTML = `<div class="card p-5 text-center text-sm text-slate-300 md:col-span-2">아직 data/quant.json이 생성되지 않았어요 · Actions에서 Quant Screener를 1회 실행해 주세요</div>`;
+        }
+        return;
+      }
+      if (updatedEl) updatedEl.textContent = "업데이트: " + (state.quant.updatedAt || "실데이터");
+      const rawList = state.quantMarket === "US" ? (state.quant.usTop10 || []) : (state.quant.krTop10 || []);
+      if (!rawList.length) {
+        listEl.innerHTML = `<div class="card p-5 text-center text-sm text-slate-300 md:col-span-2">표시할 ${state.quantMarket} Top 10 데이터가 없습니다.</div>`;
+        return;
+      }
+      listEl.innerHTML = rawList.map((raw) => {
+        const item = normalizeQuantItem(raw, state.quantMarket);
+        const maTxt = item.aboveMa200 ? "200일선 위" : "200일선 아래";
+        const retTxt = `1M ${item.ret1m >= 0 ? "+" : ""}${item.ret1m.toFixed(1)}%`;
+        const alertHtml = item.crashAlert
+          ? `<span class="inline-flex items-center rounded-full bg-rose-500/15 border border-rose-500/30 px-2.5 py-0.5 text-[11px] font-semibold text-rose-300">⚠️ 급락/추세이탈 주의 (${retTxt}, ${maTxt})</span>`
+          : `<span class="inline-flex items-center rounded-full bg-emerald-500/15 border border-emerald-500/30 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300">${retTxt} · ${maTxt}</span>`;
+        return `
+          <button type="button" data-open-ticker="${item.ticker}" class="card text-left p-4 hover:border-sky-500/50 transition w-full space-y-2.5">
+            <div class="flex items-start justify-between gap-3">
+              <div class="min-w-0">
+                <div class="flex items-center gap-2">
+                  <span class="shrink-0 inline-flex h-5 w-5 items-center justify-center rounded-md bg-sky-500/20 text-[11px] font-bold text-sky-300">${item.rank}</span>
+                  <span class="font-bold text-sm text-slate-100 truncate">${item.name}</span>
+                </div>
+                <p class="text-xs text-slate-400 mt-0.5 pl-7">${item.code}</p>
+              </div>
+              <div class="text-right shrink-0">
+                <p class="font-bold text-sm text-slate-100">${fmtPrice(item)}</p>
+                <p class="text-[11px] font-bold text-sky-300">종합 ${item.score.toFixed(1)}점</p>
+              </div>
+            </div>
+            <div class="flex items-center justify-between gap-2 text-[11px] text-slate-400 border-t border-slate-800/80 pt-2">
+              <span>V ${item.valueScore.toFixed(0)} · Q ${item.qualityScore.toFixed(0)} · M ${item.momentumScore.toFixed(0)}</span>
+              <span class="text-slate-500">탭하여 차트 →</span>
+            </div>
+            <div>${alertHtml}</div>
+          </button>
+        `;
+      }).join("");
+    }
+
     function switchTab(tabId) {
       state.activeTab = tabId;
-      ["signals", "infra", "chart", "backtest"].forEach((id) => {
+      ["signals", "infra", "quant", "chart", "backtest"].forEach((id) => {
         document.getElementById("tab-" + id).classList.toggle("hidden", id !== tabId);
       });
       document.querySelectorAll("[data-tab]").forEach((btn) => {
         btn.classList.toggle("active", btn.getAttribute("data-tab") === tabId);
       });
+      if (tabId === "quant") renderQuantTab();
       if (tabId === "chart") renderChartDetail();
       if (tabId === "backtest") renderBacktestTab();
       window.scrollTo({ top: 0, behavior: "smooth" });
@@ -1193,6 +1342,7 @@
     function renderAll() {
       renderSignalsTab();
       renderInfraTab();
+      renderQuantTab();
       populateTickerSelect();
       if (state.activeTab === "chart") renderChartDetail();
       if (state.activeTab === "backtest") renderBacktestTab();
@@ -1307,6 +1457,18 @@
       document.getElementById(id).addEventListener("input", updateCalculator);
     });
 
+    document.querySelectorAll(".qt-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.quantMarket = btn.getAttribute("data-qt");
+        document.querySelectorAll(".qt-btn").forEach((b) => {
+          b.classList.toggle("chip-active", b === btn);
+          b.classList.toggle("bg-slate-800", b !== btn);
+          b.classList.toggle("text-slate-300", b !== btn);
+        });
+        renderQuantTab();
+      });
+    });
+
     document.querySelectorAll(".bt-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
         state.btMarket = btn.getAttribute("data-bt");
@@ -1325,4 +1487,3 @@
   </script>
 </body>
 </html>
-```
