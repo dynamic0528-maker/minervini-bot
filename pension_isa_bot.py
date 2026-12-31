@@ -1,6 +1,8 @@
+import json
 import os
 import time
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pandas as pd
 import requests
@@ -14,7 +16,6 @@ except Exception:
 TELEGRAM_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
 TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "").strip()
 
-# 연금저축 · IRP 핵심 ETF (200일선 이탈 시 추가적립 체크)
 PENSION_ETFS = {
     "360750.KS": "TIGER 미국S&P500",
     "133690.KS": "TIGER 미국나스닥100",
@@ -23,7 +24,6 @@ PENSION_ETFS = {
     "102110.KS": "TIGER 200",
 }
 
-# 국내 AI 인프라 · 전력 · 반도체 핵심 14종목 (신호 없어도 매일 상시 표시)
 CORE_INFRA_KR = {
     "267260.KS": "HD현대일렉트릭",
     "298040.KS": "효성중공업",
@@ -134,6 +134,24 @@ def download_all(tickers):
     return out
 
 
+def save_dashboard_kr(kr_items, etf_items, path="data/latest.json"):
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    data = {}
+    if p.exists():
+        try:
+            data = json.loads(p.read_text(encoding="utf-8"))
+        except Exception:
+            data = {}
+
+    kst_now = datetime.now(timezone(timedelta(hours=9))).strftime("%Y-%m-%d %H:%M KST")
+    data["updatedAt"] = kst_now
+    data.setdefault("usInfra", [])
+    data["krInfra"] = kr_items
+    data["etfStatus"] = etf_items
+    p.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
 def send_telegram(text):
     if not TELEGRAM_TOKEN or not TELEGRAM_CHAT_ID:
         print("[WARN] Telegram secrets missing. Printing message:")
@@ -168,6 +186,49 @@ def send_telegram(text):
         time.sleep(0.3)
 
 
+def make_kr_item(sym, label, df):
+    close = df["Close"]
+    vol = df["Volume"]
+    price = float(close.iloc[-1])
+    prev = float(close.iloc[-2]) if len(close) >= 2 else price
+    chg_pct = (price / prev - 1.0) * 100.0 if prev > 0 else 0.0
+    ma20 = float(close.rolling(20).mean().iloc[-1])
+    ma60 = float(close.rolling(60).mean().iloc[-1])
+    rsi = calc_rsi(close, 14)
+    vol_avg = float(vol.iloc[-21:-1].mean())
+    vol_ratio = float(vol.iloc[-1]) / vol_avg if vol_avg > 0 else 1.0
+
+    near_ma20 = (price >= ma20 * 0.98) and (price <= ma20 * 1.02)
+    if price > ma60 and (rsi <= 38 or near_ma20):
+        status = "PULLBACK"
+        reason = "60일선 위 상승 흐름에서 단기 조정(눌림목)"
+    elif price > ma60:
+        status = "WATCH"
+        reason = "60일선 위 상승 추세 유지 중, 눌림 대기"
+    else:
+        status = "WEAK"
+        reason = "60일선 아래 조정 구간, 관망 권장"
+
+    hist_df = close.iloc[-60:]
+    history = [
+        {"date": pd.to_datetime(idx).strftime("%Y-%m-%d"), "close": round(float(val), 0)}
+        for idx, val in hist_df.items()
+    ]
+    return {
+        "ticker": sym,
+        "name": label,
+        "market": "KR",
+        "status": status,
+        "price": round(price, 0),
+        "chgPct": round(chg_pct, 2),
+        "rsi": round(rsi, 1),
+        "volRatio": round(vol_ratio, 2),
+        "stopPct": 5,
+        "targetPct": 10,
+        "reason": reason,
+        "history": history,
+    }
+
 
 def main():
     kst_now = datetime.now(timezone.utc) + timedelta(hours=9)
@@ -180,7 +241,7 @@ def main():
 
     lines = ["[연금·IRP·ISA + 국내 전종목 리포트] %s" % date_str]
 
-    # 1) 연금저축 · IRP 200일선 체크
+    etf_items = []
     lines.append("")
     lines.append("1) 연금저축 · IRP ETF (200일선 체크)")
     for sym, label in PENSION_ETFS.items():
@@ -191,10 +252,19 @@ def main():
         price = float(df["Close"].iloc[-1])
         ma200 = float(df["Close"].rolling(200).mean().iloc[-1])
         diff = (price / ma200 - 1.0) * 100.0
-        status = "200일선 하회(추가적립 관심)" if price < ma200 else "정상(정액적립)"
+        above = price >= ma200
+        status = "정상(정액적립)" if above else "200일선 하회(추가적립 관심)"
         lines.append("• %s: %s원 (200일선 대비 %+.1f%%) | %s" % (label, "{:,.0f}".format(price), diff, status))
+        etf_items.append({
+            "ticker": sym,
+            "name": label,
+            "price": round(price, 0),
+            "ma200": round(ma200, 0),
+            "gapPct": round(diff, 2),
+            "above": above,
+        })
 
-    # 2) 국내 AI 인프라 · 전력 · 반도체 상시 체크
+    kr_items = []
     lines.append("")
     lines.append("2) 국내 AI 인프라·전력·반도체 상시 체크 (14종목)")
     for sym, label in CORE_INFRA_KR.items():
@@ -202,40 +272,25 @@ def main():
         if df is None or len(df) < 60:
             lines.append("• %s: 데이터 부족" % label)
             continue
-        close = df["Close"]
-        price = float(close.iloc[-1])
-        ma20 = float(close.rolling(20).mean().iloc[-1])
-        ma60 = float(close.rolling(60).mean().iloc[-1])
-        rsi = calc_rsi(close, 14)
-        high_52w = float(df["High"].iloc[-252:].max())
-        from_high = (price / high_52w - 1.0) * 100.0
-        if price > ma60 and (rsi <= 38 or abs(price / ma20 - 1.0) <= 0.02):
-            tag = "ISA 눌림목"
-        elif price > ma60:
-            tag = "상승추세"
-        else:
-            tag = "조정·관망"
-        lines.append(
-            "• %s: %s원 (고점대비 %+.1f%%, RSI %.0f) | %s"
-            % (label, "{:,.0f}".format(price), from_high, rsi, tag)
-        )
+        item = make_kr_item(sym, label, df)
+        kr_items.append(item)
+        tag = "ISA 눌림목" if item["status"] == "PULLBACK" else ("상승추세" if item["status"] == "WATCH" else "조정·관망")
+        lines.append("• %s: %s원 (RSI %.0f) | %s" % (label, "{:,.0f}".format(item["price"]), item["rsi"], tag))
 
-    # 3) 중개형 ISA 눌림목 반등 스윙 후보
     isa_hits = []
     for sym in kr_tickers:
         df = ohlcv_map.get(sym)
         if df is None or len(df) < 65:
             continue
-        close = df["Close"]
-        price = float(close.iloc[-1])
-        ma20 = float(close.rolling(20).mean().iloc[-1])
-        ma60 = float(close.rolling(60).mean().iloc[-1])
-        rsi = calc_rsi(close, 14)
-        near_ma20 = (price >= ma20 * 0.98) and (price <= ma20 * 1.02)
-        if price > ma60 and (rsi <= 38 or near_ma20):
-            stop_p = price * 0.95
-            tp_p = price * 1.10
-            isa_hits.append((rsi, sym, name_map.get(sym, sym), price, stop_p, tp_p))
+        item = make_kr_item(sym, name_map.get(sym, sym), df)
+        if item["status"] == "PULLBACK":
+            stop_p = item["price"] * 0.95
+            tp_p = item["price"] * 1.10
+            isa_hits.append((item["rsi"], sym, item["name"], item["price"], stop_p, tp_p))
+            if sym not in CORE_INFRA_KR and len(kr_items) < 35:
+                kr_items.append(item)
+
+    save_dashboard_kr(kr_items, etf_items)
 
     isa_hits.sort(key=lambda x: x[0])
     lines.append("")
