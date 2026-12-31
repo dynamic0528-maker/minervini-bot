@@ -1,0 +1,39 @@
+name: Strategy Backtest
+
+on:
+  schedule:
+    - cron: '0 23 1 * *'   # 매월 2일 오전 8시 (한국시간) 자동 갱신
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  backtest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install packages
+        run: pip install yfinance pandas numpy requests
+
+      - name: Run 3Y Backtest
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python backtest_strategies.py
+
+      - name: Commit backtest JSON
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add data/backtest.json || true
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: update backtest data"
+            git pull --rebase origin main
+            git push origin main
+          fi
