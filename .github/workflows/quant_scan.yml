@@ -1,0 +1,43 @@
+name: Quant Screener
+
+on:
+  schedule:
+    - cron: '0 23 * * 0'   # 매주 월요일 오전 8시 (한국시간)
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: dashboard-data-update
+  cancel-in-progress: false
+
+jobs:
+  quant:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install packages
+        run: pip install yfinance pandas numpy requests
+
+      - name: Run Quant Screener
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python quant_screener.py
+
+      - name: Commit quant JSON
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add data/quant.json || true
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: update quant data"
+            git pull --rebase origin main
+            git push origin main
+          fi
