@@ -292,12 +292,12 @@
             <p id="detail-change" class="text-[11px] font-semibold text-emerald-400">+3.20%</p>
           </div>
           <div class="rounded-xl bg-slate-900/90 border border-slate-800 p-3 text-center">
-            <p class="text-[11px] text-slate-400">손절</p>
+            <p id="detail-slot2-label" class="text-[11px] text-slate-400">손절</p>
             <p id="detail-stop-price" class="mt-1 text-base sm:text-lg font-bold text-rose-400">$123.13</p>
             <p id="detail-stop-pct" class="text-[11px] text-slate-400">-7%</p>
           </div>
           <div class="rounded-xl bg-slate-900/90 border border-slate-800 p-3 text-center">
-            <p class="text-[11px] text-slate-400">목표</p>
+            <p id="detail-slot3-label" class="text-[11px] text-slate-400">목표</p>
             <p id="detail-target-price" class="mt-1 text-base sm:text-lg font-bold text-emerald-400">$152.26</p>
             <p id="detail-target-pct" class="text-[11px] text-slate-400">+15%</p>
           </div>
@@ -313,7 +313,8 @@
           <button type="button" data-ov="ma200" class="ov-btn chip-active rounded-full border border-slate-700 px-3 py-1 text-[11px]">MA200</button>
           <button type="button" data-ov="levels" class="ov-btn chip-active rounded-full border border-slate-700 px-3 py-1 text-[11px]">손절·목표선</button>
         </div>
-        <div class="relative h-72 w-full">
+        <div id="chart-empty-notice" class="hidden rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-8 text-center text-xs sm:text-sm text-amber-200 leading-relaxed"></div>
+        <div id="chart-canvas-wrap" class="relative h-72 w-full">
           <canvas id="price-chart"></canvas>
         </div>
       </div>
@@ -680,9 +681,59 @@
       };
     }
 
+    function normalizeEtfItem(e) {
+      const role = detectEtfRole(e);
+      const action = getEtfActionMeta(role, e);
+      const ma200 = toFiniteNum(e.ma200, 0);
+      const gapPct = toFiniteNum(e.gapPct, 0);
+      const shortName = stripEtfPrefix(e.name);
+      let reason = "";
+      if (ma200 <= 0) {
+        reason = "신규 상장 ETF라 200일 이동평균선이 아직 집계되지 않았습니다.";
+      } else if (role === "core") {
+        reason = e.above
+          ? `200일선 위(${gapPct >= 0 ? "+" : ""}${gapPct.toFixed(1)}%) — 평소대로 정액적립 구간입니다.`
+          : `200일선 아래(${gapPct.toFixed(1)}%) — 지수 ETF 추가적립 찬스 구간입니다.`;
+      } else if (role === "mixed") {
+        reason = "IRP 안전자산 30% 한도용 혼합 ETF입니다. 꾸준히 정액적립하세요.";
+      } else if (role === "parking") {
+        reason = "현금성 대기자금(파킹) ETF입니다. 200일선은 참고만 하세요.";
+      } else {
+        reason = e.above
+          ? `테마 ETF가 200일선 위(${gapPct >= 0 ? "+" : ""}${gapPct.toFixed(1)}%)에 있어 추격매수에 주의하세요.`
+          : `테마 ETF가 200일선 아래(${gapPct.toFixed(1)}%)라 소액 분할 접근만 권장합니다.`;
+      }
+      return {
+        ticker: e.ticker,
+        name: shortName,
+        rawName: e.name,
+        market: "KR",
+        isEtf: true,
+        etfRole: role,
+        etfAction: action,
+        price: toFiniteNum(e.price, 0),
+        ma200,
+        gapPct,
+        above: Boolean(e.above),
+        chgPct: gapPct,
+        rsi: 50,
+        volRatio: 1.0,
+        stopPct: 5,
+        targetPct: 10,
+        history: Array.isArray(e.history) ? e.history : [],
+        reason,
+      };
+    }
+
     function allStocks() {
       const base = state.usInfra.concat(state.krInfra);
       const seen = new Set(base.map((x) => x.ticker));
+      state.etfStatus.forEach((e) => {
+        if (e && e.ticker && !seen.has(e.ticker)) {
+          seen.add(e.ticker);
+          base.push(normalizeEtfItem(e));
+        }
+      });
       if (state.quant) {
         const qList = []
           .concat((state.quant.usTop10 || []).map((q) => normalizeQuantItem(q, "US")))
@@ -1002,7 +1053,7 @@
         const gapCls = ma200 <= 0 ? "text-slate-500" : (e.above ? "text-emerald-400" : "text-amber-300");
         const shortName = stripEtfPrefix(e.name);
         return `
-          <div class="card px-3.5 py-2.5 flex items-center justify-between gap-2.5">
+          <button type="button" data-open-ticker="${e.ticker}" class="card w-full text-left px-3.5 py-2.5 flex items-center justify-between gap-2.5 hover:border-sky-500/50 transition">
             <div class="flex items-center gap-2 min-w-0 flex-1">
               <span class="shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${roleMeta.cls}">${roleMeta.label}</span>
               <span class="truncate text-xs sm:text-sm font-semibold text-slate-100">${shortName}</span>
@@ -1014,7 +1065,7 @@
               </div>
               <span class="w-[62px] text-center rounded-full px-2 py-1 text-[10px] font-bold ${action.cls}">${action.text}</span>
             </div>
-          </div>
+          </button>
         `;
       }).join("");
     }
@@ -1048,7 +1099,8 @@
       const sel = document.getElementById("chart-ticker-select");
       const usOpts = state.usInfra.map((x) => `<option value="${x.ticker}">[US] ${x.name} (${x.ticker})</option>`).join("");
       const krOpts = state.krInfra.map((x) => `<option value="${x.ticker}">[KR] ${x.name} (${getCleanCode(x)})</option>`).join("");
-      let html = `<optgroup label="미국 인프라 · 전력 (15)">${usOpts}</optgroup><optgroup label="한국 인프라 · 전력 (14)">${krOpts}</optgroup>`;
+      const etfOpts = state.etfStatus.map((e) => `<option value="${e.ticker}">[ETF] ${stripEtfPrefix(e.name)} (${getCleanCode(Object.assign({}, e, {market:"KR"}))})</option>`).join("");
+      let html = `<optgroup label="미국 인프라 · 전력 (15)">${usOpts}</optgroup><optgroup label="한국 인프라 · 전력 (14)">${krOpts}</optgroup><optgroup label="연금 · IRP ETF (${state.etfStatus.length})">${etfOpts}</optgroup>`;
       if (state.quant) {
         const infraTickers = new Set(state.usInfra.concat(state.krInfra).map((x) => x.ticker));
         const qExtra = []
@@ -1073,28 +1125,45 @@
       const item = allStocks().find((s) => s.ticker === state.selectedTicker) || state.usInfra[0];
       if (!item) return;
 
-      const info = getStatusInfo(item);
       const cleanCode = getCleanCode(item);
       document.getElementById("btn-copy-code").textContent = `종목코드 복사 · ${cleanCode}`;
-
       document.getElementById("detail-name").textContent = `${cleanCode} · ${item.name}`;
-      const badge = document.getElementById("detail-badge");
-      badge.className = "rounded-full px-3 py-0.5 text-xs font-semibold " + info.cls;
-      badge.textContent = info.label;
-      document.getElementById("detail-reason").textContent = item.reason || info.reason;
 
+      const badge = document.getElementById("detail-badge");
+      const slot2Lbl = document.getElementById("detail-slot2-label");
+      const slot3Lbl = document.getElementById("detail-slot3-label");
+      const chgEl = document.getElementById("detail-change");
       const stopPrice = item.price * (1 - item.stopPct / 100);
       const targetPrice = item.price * (1 + item.targetPct / 100);
 
-      document.getElementById("detail-price").textContent = fmtPrice(item);
-      const chgEl = document.getElementById("detail-change");
-      chgEl.className = "text-[11px] font-semibold " + (item.chgPct >= 0 ? "text-emerald-400" : "text-rose-400");
-      chgEl.textContent = (item.chgPct >= 0 ? "+" : "") + Number(item.chgPct).toFixed(2) + "%";
-
-      document.getElementById("detail-stop-price").textContent = fmtPrice(item, stopPrice);
-      document.getElementById("detail-stop-pct").textContent = `-${item.stopPct}%`;
-      document.getElementById("detail-target-price").textContent = fmtPrice(item, targetPrice);
-      document.getElementById("detail-target-pct").textContent = `+${item.targetPct}%`;
+      if (item.isEtf) {
+        badge.className = "rounded-full px-3 py-0.5 text-xs font-semibold " + item.etfAction.cls;
+        badge.textContent = item.etfAction.text;
+        document.getElementById("detail-reason").textContent = item.reason;
+        document.getElementById("detail-price").textContent = fmtPrice(item);
+        chgEl.className = "text-[11px] font-semibold " + (item.ma200 > 0 ? (item.above ? "text-emerald-400" : "text-amber-300") : "text-slate-400");
+        chgEl.textContent = item.ma200 > 0 ? (item.above ? "200일선 위" : "200일선 아래") : "신규 상장";
+        slot2Lbl.textContent = "200일선";
+        document.getElementById("detail-stop-price").textContent = item.ma200 > 0 ? fmtPrice(item, item.ma200) : "집계중";
+        document.getElementById("detail-stop-pct").textContent = item.ma200 > 0 ? "기준선" : "데이터 부족";
+        slot3Lbl.textContent = "이격도";
+        document.getElementById("detail-target-price").textContent = item.ma200 > 0 ? `${item.gapPct >= 0 ? "+" : ""}${item.gapPct.toFixed(1)}%` : "-";
+        document.getElementById("detail-target-pct").textContent = item.ma200 > 0 ? (item.above ? "상회" : "하회") : "-";
+      } else {
+        const info = getStatusInfo(item);
+        badge.className = "rounded-full px-3 py-0.5 text-xs font-semibold " + info.cls;
+        badge.textContent = info.label;
+        document.getElementById("detail-reason").textContent = item.reason || info.reason;
+        document.getElementById("detail-price").textContent = fmtPrice(item);
+        chgEl.className = "text-[11px] font-semibold " + (item.chgPct >= 0 ? "text-emerald-400" : "text-rose-400");
+        chgEl.textContent = (item.chgPct >= 0 ? "+" : "") + Number(item.chgPct).toFixed(2) + "%";
+        slot2Lbl.textContent = "손절";
+        document.getElementById("detail-stop-price").textContent = fmtPrice(item, stopPrice);
+        document.getElementById("detail-stop-pct").textContent = `-${item.stopPct}%`;
+        slot3Lbl.textContent = "목표";
+        document.getElementById("detail-target-price").textContent = fmtPrice(item, targetPrice);
+        document.getElementById("detail-target-pct").textContent = `+${item.targetPct}%`;
+      }
 
       // Sync calc defaults
       document.getElementById("calc-currency").textContent = item.market === "KR" ? "₩" : "$";
@@ -1105,6 +1174,26 @@
       document.getElementById("calc-stop").value = String(item.stopPct);
       document.getElementById("calc-target").value = String(item.targetPct);
       updateCalculator();
+
+      // Check ETF empty history safely
+      const emptyNotice = document.getElementById("chart-empty-notice");
+      const canvasWrap = document.getElementById("chart-canvas-wrap");
+      if (item.isEtf && (!Array.isArray(item.history) || item.history.length < 2)) {
+        if (state.priceChart) { state.priceChart.destroy(); state.priceChart = null; }
+        if (state.rsiChart) { state.rsiChart.destroy(); state.rsiChart = null; }
+        if (emptyNotice) {
+          emptyNotice.textContent = "차트 데이터 수집 전 — pension_isa_bot.py 업데이트 후 다음 실행부터 표시됩니다.";
+          emptyNotice.classList.remove("hidden");
+        }
+        if (canvasWrap) canvasWrap.classList.add("hidden");
+        document.getElementById("detail-rsi-val").textContent = "--";
+        document.getElementById("detail-vol-val").textContent = "-";
+        document.getElementById("detail-ma-short").textContent = "--";
+        document.getElementById("detail-ma-long").textContent = item.ma200 > 0 ? fmtPrice(item, item.ma200) : "집계중";
+        return;
+      }
+      if (emptyNotice) emptyNotice.classList.add("hidden");
+      if (canvasWrap) canvasWrap.classList.remove("hidden");
 
       // Build series
       const s = buildSeriesForTicker(item);
@@ -1128,8 +1217,14 @@
       if (state.overlays.ma20) datasets.push({ label: "MA20", data: s.ma20, borderColor: "#38bdf8", borderWidth: 1.5, pointRadius: 0, tension: 0.15 });
       if (state.overlays.ma50) datasets.push({ label: "MA50", data: s.ma50, borderColor: "#f59e0b", borderWidth: 1.5, pointRadius: 0, tension: 0.15 });
       if (state.overlays.ma60) datasets.push({ label: "MA60", data: s.ma60, borderColor: "#a78bfa", borderWidth: 1.5, pointRadius: 0, tension: 0.15 });
-      if (state.overlays.ma200) datasets.push({ label: "MA200", data: s.ma200, borderColor: "#ec4899", borderWidth: 1.5, borderDash: [4, 4], pointRadius: 0, tension: 0.15 });
-      if (state.overlays.levels) {
+      if (state.overlays.ma200) {
+        if (item.isEtf && item.ma200 > 0) {
+          datasets.push({ label: "MA200", data: s.labels.map(() => item.ma200), borderColor: "#ec4899", borderWidth: 1.6, borderDash: [5, 4], pointRadius: 0 });
+        } else {
+          datasets.push({ label: "MA200", data: s.ma200, borderColor: "#ec4899", borderWidth: 1.5, borderDash: [4, 4], pointRadius: 0, tension: 0.15 });
+        }
+      }
+      if (state.overlays.levels && !item.isEtf) {
         datasets.push({ label: `손절 (-${item.stopPct}%)`, data: s.labels.map(() => stopPrice), borderColor: "#f43f5e", borderWidth: 1.2, borderDash: [6, 4], pointRadius: 0 });
         datasets.push({ label: `목표 (+${item.targetPct}%)`, data: s.labels.map(() => targetPrice), borderColor: "#10b981", borderWidth: 1.2, borderDash: [6, 4], pointRadius: 0 });
       }
