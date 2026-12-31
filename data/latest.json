@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-31 17:27 KST",
+  "updatedAt": "2026-12-31 23:18 KST",
   "usInfra": [
     {
       "ticker": "VRT",
@@ -18403,6 +18403,70 @@
       "price": 80460.0,
       "ma200": 101048.0,
       "gapPct": -20.37,
+      "above": false
+    },
+    {
+      "ticker": "438100.KS",
+      "name": "ACE 미국나스닥100미국채혼합50액티브",
+      "price": 14080.0,
+      "ma200": 14974.0,
+      "gapPct": -5.97,
+      "above": false
+    },
+    {
+      "ticker": "490490.KS",
+      "name": "SOL 미국배당미국채혼합50",
+      "price": 10780.0,
+      "ma200": 11113.0,
+      "gapPct": -3.0,
+      "above": false
+    },
+    {
+      "ticker": "489030.KS",
+      "name": "KODEX 머니마켓액티브",
+      "price": 5430.0,
+      "ma200": 6186.0,
+      "gapPct": -12.22,
+      "above": false
+    },
+    {
+      "ticker": "486290.KS",
+      "name": "TIGER 미국나스닥100타겟데일리커버드콜",
+      "price": 9080.0,
+      "ma200": 9856.0,
+      "gapPct": -7.87,
+      "above": false
+    },
+    {
+      "ticker": "160580.KS",
+      "name": "TIGER 구리실물",
+      "price": 13005.0,
+      "ma200": 15712.0,
+      "gapPct": -17.23,
+      "above": false
+    },
+    {
+      "ticker": "0123G0.KS",
+      "name": "TIGER 미국AI전력SMR",
+      "price": 4330.0,
+      "ma200": 6447.0,
+      "gapPct": -32.83,
+      "above": false
+    },
+    {
+      "ticker": "0101N0.KS",
+      "name": "RISE AI전력인프라",
+      "price": 16770.0,
+      "ma200": 19115.0,
+      "gapPct": -12.27,
+      "above": false
+    },
+    {
+      "ticker": "487230.KS",
+      "name": "KODEX 미국AI전력핵심인프라",
+      "price": 14965.0,
+      "ma200": 20441.0,
+      "gapPct": -26.79,
       "above": false
     }
   ]
