@@ -1,0 +1,1228 @@
+```html
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b1120" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Minervini PWA" />
+  <link rel="manifest" href="data:application/manifest+json,%7B%22name%22%3A%22Minervini%20%26%20ISA%20Scanner%22%2C%22short_name%22%3A%22Minervini%22%2C%22display%22%3A%22standalone%22%2C%22background_color%22%3A%22%230b1120%22%2C%22theme_color%22%3A%22%230b1120%22%7D" />
+  <title>Minervini · ISA 통합 대시보드</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      color-scheme: dark;
+    }
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif;
+      background-color: #0b1120;
+      color: #e2e8f0;
+      padding-bottom: calc(5.25rem + env(safe-area-inset-bottom));
+    }
+    @media (min-width: 768px) {
+      body {
+        padding-bottom: 3rem;
+      }
+    }
+    .card {
+      background: #111827;
+      border: 1px solid #1e293b;
+      border-radius: 1.125rem;
+    }
+    .tab-btn.active {
+      color: #38bdf8;
+    }
+    .desktop-tab.active {
+      background: #1e293b;
+      color: #f8fafc;
+      border-color: #38bdf8;
+    }
+    .chip-active {
+      background: #0ea5e9;
+      color: #082f49;
+      border-color: #0ea5e9;
+      font-weight: 600;
+    }
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+    details > summary {
+      list-style: none;
+      cursor: pointer;
+    }
+    details > summary::-webkit-details-marker {
+      display: none;
+    }
+    details .chevron {
+      transition: transform 0.2s ease;
+    }
+    details[open] .chevron {
+      transform: rotate(180deg);
+    }
+  </style>
+</head>
+<body class="min-h-screen antialiased selection:bg-sky-500/30 selection:text-sky-200">
+  <!-- Top Header -->
+  <header class="sticky top-0 z-30 border-b border-slate-800/80 bg-[#0b1120]/95 backdrop-blur">
+    <div class="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3.5">
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-sky-500/15 border border-sky-500/30 text-sky-400 font-bold text-sm">
+          M
+        </div>
+        <div class="min-w-0">
+          <h1 class="truncate text-sm sm:text-base font-bold text-slate-100">Minervini · ISA 대시보드</h1>
+          <p id="header-updated" class="truncate text-[11px] text-slate-400">데이터 소스 확인 중...</p>
+        </div>
+      </div>
+
+      <!-- Desktop Tabs -->
+      <nav class="hidden md:flex items-center gap-1.5" aria-label="주요 메뉴">
+        <button type="button" data-tab="signals" class="desktop-tab rounded-xl border border-transparent px-3.5 py-2 text-sm font-medium text-slate-400 hover:text-slate-100">오늘 신호</button>
+        <button type="button" data-tab="infra" class="desktop-tab rounded-xl border border-transparent px-3.5 py-2 text-sm font-medium text-slate-400 hover:text-slate-100">인프라·전력</button>
+        <button type="button" data-tab="chart" class="desktop-tab rounded-xl border border-transparent px-3.5 py-2 text-sm font-medium text-slate-400 hover:text-slate-100">차트 상세</button>
+        <button type="button" data-tab="backtest" class="desktop-tab rounded-xl border border-transparent px-3.5 py-2 text-sm font-medium text-slate-400 hover:text-slate-100">백테스트</button>
+      </nav>
+
+      <button type="button" id="btn-reload" class="shrink-0 rounded-xl border border-slate-700 bg-slate-800/80 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700">
+        새로고침
+      </button>
+    </div>
+
+    <!-- Data Mode Banner -->
+    <div id="data-banner" class="border-t border-amber-500/30 bg-amber-500/10 px-4 py-2 text-center text-[11px] sm:text-xs font-medium text-amber-200">
+      미리보기 예시 데이터 (GitHub Actions 연동 시 실데이터 자동 반영)
+    </div>
+  </header>
+
+  <main class="mx-auto max-w-5xl px-4 py-5 space-y-6">
+    <!-- TAB 1: 오늘 신호 -->
+    <section id="tab-signals" class="space-y-6">
+      <!-- Compact KPI Summary -->
+      <div class="grid grid-cols-3 gap-3">
+        <div class="card p-4 text-center">
+          <p class="text-[11px] text-slate-400">US 후보</p>
+          <p id="kpi-us-count" class="mt-1 text-2xl font-bold text-sky-400">0</p>
+        </div>
+        <div class="card p-4 text-center">
+          <p class="text-[11px] text-slate-400">KR ISA 후보</p>
+          <p id="kpi-kr-count" class="mt-1 text-2xl font-bold text-emerald-400">0</p>
+        </div>
+        <div class="card p-4 text-center">
+          <p class="text-[11px] text-slate-400">ETF 200일선 위</p>
+          <p id="kpi-etf-above" class="mt-1 text-2xl font-bold text-slate-100">0/0</p>
+        </div>
+      </div>
+
+      <!-- 3 Actionable Buying & Position-Sizing Plans -->
+      <div class="space-y-3">
+        <h2 class="text-base font-bold text-slate-100 px-0.5">내 투자 원칙 · 3대 플랜</h2>
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <div class="card p-4 space-y-2.5">
+            <div class="flex items-center gap-2">
+              <span class="rounded-lg bg-sky-500/20 border border-sky-500/30 px-2 py-0.5 text-[11px] font-bold text-sky-300">1번 플랜</span>
+              <h3 class="text-sm font-bold text-slate-100">일반계좌 (미국 돌파)</h3>
+            </div>
+            <div class="space-y-1.5 text-xs leading-relaxed text-slate-300">
+              <p><span class="font-semibold text-slate-100">매수:</span> 상승추세 + 20일 고점 돌파(거래량 1.3배↑) 시 진입 / <span class="text-emerald-300">VCP 관심</span>은 돌파 전 대기 / 손절 <span class="font-semibold text-rose-400">-7%</span></p>
+              <p><span class="font-semibold text-slate-100">비중:</span> 1회 최대 손실 계좌의 <span class="font-semibold text-sky-300">1%</span> → 1종목 최대 약 <span class="font-semibold text-sky-300">14%</span></p>
+              <p class="text-slate-400 pt-1 border-t border-slate-800/80"><span class="font-semibold text-slate-300">이유:</span> 돌파 실패 타격을 1%로 묶어야 연속 손절에도 계좌가 버티고, 맞은 추세로 크게 회수 가능</p>
+            </div>
+          </div>
+
+          <div class="card p-4 space-y-2.5">
+            <div class="flex items-center gap-2">
+              <span class="rounded-lg bg-emerald-500/20 border border-emerald-500/30 px-2 py-0.5 text-[11px] font-bold text-emerald-300">2번 플랜</span>
+              <h3 class="text-sm font-bold text-slate-100">중개형 ISA (국내 눌림목)</h3>
+            </div>
+            <div class="space-y-1.5 text-xs leading-relaxed text-slate-300">
+              <p><span class="font-semibold text-slate-100">매수:</span> 60일선 위에서 RSI≤38 또는 20일선 ±2% 조정 시 진입 / 손절 <span class="font-semibold text-rose-400">-5%</span>, 목표 <span class="font-semibold text-emerald-400">+10%</span></p>
+              <p><span class="font-semibold text-slate-100">비중:</span> 1회 리스크 1% 기준 1종목 최대 <span class="font-semibold text-emerald-300">20%</span> (2~3회 분할 매수 권장)</p>
+              <p class="text-slate-400 pt-1 border-t border-slate-800/80"><span class="font-semibold text-slate-300">이유:</span> 상승 추세 속 싸게 진입해 손익비 1:2를 맞추고, ISA 절세 한도 안에서 효율적으로 회전</p>
+            </div>
+          </div>
+
+          <div class="card p-4 space-y-2.5">
+            <div class="flex items-center gap-2">
+              <span class="rounded-lg bg-amber-500/20 border border-amber-500/30 px-2 py-0.5 text-[11px] font-bold text-amber-300">3번 플랜</span>
+              <h3 class="text-sm font-bold text-slate-100">연금저축 · IRP (장기 적립)</h3>
+            </div>
+            <div class="space-y-1.5 text-xs leading-relaxed text-slate-300">
+              <p><span class="font-semibold text-slate-100">매수:</span> 매달 정액 적립 + <span class="font-semibold text-amber-300">200일선 아래 ETF</span>만 추가 적립, 연 1~2회 리밸런싱</p>
+              <p><span class="font-semibold text-slate-100">비중:</span> 연금저축 <span class="font-semibold text-slate-200">S&amp;P500 40% · 나스닥100 20% · 배당다우 25% · 금/채권 15%</span> / IRP <span class="font-semibold text-slate-200">주식 70% · 안전자산 30%</span></p>
+              <p class="text-slate-400 pt-1 border-t border-slate-800/80"><span class="font-semibold text-slate-300">이유:</span> 타이밍 스트레스 없이 장기 복리를 누리고, 큰 하락장에서만 싸게 수량 확보</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- US Candidates -->
+      <div class="space-y-3">
+        <h2 class="text-base font-bold text-slate-100 px-0.5">US 매수 · 관심 후보</h2>
+        <div id="list-us-signals" class="grid grid-cols-1 md:grid-cols-2 gap-3.5"></div>
+      </div>
+
+      <!-- KR ISA Candidates -->
+      <div class="space-y-3">
+        <h2 class="text-base font-bold text-slate-100 px-0.5">KR ISA 눌림목 후보</h2>
+        <div id="list-kr-signals" class="grid grid-cols-1 md:grid-cols-2 gap-3.5"></div>
+      </div>
+
+      <!-- Pension / IRP ETF 200-day MA Status -->
+      <div class="space-y-3">
+        <h2 class="text-base font-bold text-slate-100 px-0.5">연금 · IRP ETF 200일선 상태</h2>
+        <div id="list-etf-status" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5"></div>
+      </div>
+    </section>
+
+    <!-- TAB 2: 인프라·전력 -->
+    <section id="tab-infra" class="hidden space-y-5">
+      <div class="card p-4 space-y-3">
+        <input
+          id="infra-search"
+          type="search"
+          placeholder="티커 또는 종목명 검색 (예: VRT, NVDA, HD현대일렉트릭)"
+          class="w-full rounded-xl border border-slate-700 bg-slate-900 px-4 py-2.5 text-sm text-slate-100 placeholder-slate-500 focus:border-sky-500 focus:outline-none"
+        />
+        <div class="flex flex-wrap gap-2">
+          <button type="button" data-market="ALL" class="market-chip chip-active rounded-xl border border-slate-700 px-3.5 py-1.5 text-xs">전체 (29)</button>
+          <button type="button" data-market="US" class="market-chip rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-1.5 text-xs text-slate-300">미국 (15)</button>
+          <button type="button" data-market="KR" class="market-chip rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-1.5 text-xs text-slate-300">한국 (14)</button>
+        </div>
+        <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-0.5">
+          <button type="button" data-status="ALL" class="status-chip chip-active shrink-0 rounded-full border border-slate-700 px-3 py-1 text-xs">전체 상태</button>
+          <button type="button" data-status="BREAKOUT" class="status-chip shrink-0 rounded-full border border-slate-700 bg-slate-800 px-3 py-1 text-xs text-slate-300">매수(돌파)</button>
+          <button type="button" data-status="PULLBACK" class="status-chip shrink-0 rounded-full border border-slate-700 bg-slate-800 px-3 py-1 text-xs text-slate-300">관심·눌림목</button>
+          <button type="button" data-status="WATCH" class="status-chip shrink-0 rounded-full border border-slate-700 bg-slate-800 px-3 py-1 text-xs text-slate-300">관망</button>
+          <button type="button" data-status="WEAK" class="status-chip shrink-0 rounded-full border border-slate-700 bg-slate-800 px-3 py-1 text-xs text-slate-300">조정</button>
+        </div>
+      </div>
+
+      <div id="infra-us-block" class="space-y-3">
+        <div class="flex items-center justify-between px-0.5">
+          <h2 class="text-sm sm:text-base font-bold text-slate-100">미국 인프라 · 전력 (15종목)</h2>
+          <span id="infra-us-count" class="text-xs text-slate-400">15개</span>
+        </div>
+        <div id="infra-us-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-3"></div>
+      </div>
+
+      <div id="infra-kr-block" class="space-y-3">
+        <div class="flex items-center justify-between px-0.5">
+          <h2 class="text-sm sm:text-base font-bold text-slate-100">한국 인프라 · 전력 (14종목)</h2>
+          <span id="infra-kr-count" class="text-xs text-slate-400">14개</span>
+        </div>
+        <div id="infra-kr-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-3"></div>
+      </div>
+    </section>
+
+    <!-- TAB 3: 차트 상세 -->
+    <section id="tab-chart" class="hidden space-y-5">
+      <!-- Ticker Select & Single Unified Copy Button -->
+      <div class="card p-4 space-y-3.5">
+        <div>
+          <label for="chart-ticker-select" class="block text-[11px] text-slate-400 mb-1.5">종목 선택</label>
+          <select id="chart-ticker-select" class="w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm font-semibold text-slate-100 focus:border-sky-500 focus:outline-none"></select>
+        </div>
+        <button type="button" id="btn-copy-code" class="w-full inline-flex items-center justify-center rounded-xl border border-sky-500/40 bg-sky-500/15 px-4 py-3 text-sm font-semibold text-sky-300 hover:bg-sky-500/25 active:scale-[0.99] transition">
+          종목코드 복사 · VRT
+        </button>
+      </div>
+
+      <!-- Plain-Korean Summary Highlight Card -->
+      <div class="card p-5 space-y-4">
+        <div class="flex items-center justify-between gap-2">
+          <h2 class="text-sm font-bold text-slate-200">이 종목 한줄 해석</h2>
+          <span id="detail-badge" class="rounded-full px-3 py-0.5 text-xs font-semibold">매수(돌파)</span>
+        </div>
+        <p id="detail-name" class="text-xs text-slate-400 -mt-2">VRT · Vertiv Holdings</p>
+        <p id="detail-reason" class="text-sm sm:text-base font-medium leading-relaxed text-slate-100">
+          상승추세에서 20일 고점을 거래량을 싣고 뚫은 자리입니다.
+        </p>
+
+        <!-- 3 Big Numbers -->
+        <div class="grid grid-cols-3 gap-2.5 pt-1">
+          <div class="rounded-xl bg-slate-900/90 border border-slate-800 p-3 text-center">
+            <p class="text-[11px] text-slate-400">현재가</p>
+            <p id="detail-price" class="mt-1 text-base sm:text-lg font-bold text-slate-100">$132.40</p>
+            <p id="detail-change" class="text-[11px] font-semibold text-emerald-400">+3.20%</p>
+          </div>
+          <div class="rounded-xl bg-slate-900/90 border border-slate-800 p-3 text-center">
+            <p class="text-[11px] text-slate-400">손절</p>
+            <p id="detail-stop-price" class="mt-1 text-base sm:text-lg font-bold text-rose-400">$123.13</p>
+            <p id="detail-stop-pct" class="text-[11px] text-slate-400">-7%</p>
+          </div>
+          <div class="rounded-xl bg-slate-900/90 border border-slate-800 p-3 text-center">
+            <p class="text-[11px] text-slate-400">목표</p>
+            <p id="detail-target-price" class="mt-1 text-base sm:text-lg font-bold text-emerald-400">$152.26</p>
+            <p id="detail-target-pct" class="text-[11px] text-slate-400">+15%</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Price Chart Card -->
+      <div class="card p-4 space-y-3.5">
+        <div class="flex flex-wrap gap-1.5">
+          <button type="button" data-ov="ma20" class="ov-btn chip-active rounded-full border border-slate-700 px-3 py-1 text-[11px]">MA20</button>
+          <button type="button" data-ov="ma50" class="ov-btn chip-active rounded-full border border-slate-700 px-3 py-1 text-[11px]">MA50</button>
+          <button type="button" data-ov="ma60" class="ov-btn rounded-full border border-slate-700 bg-slate-800 px-3 py-1 text-[11px] text-slate-300">MA60</button>
+          <button type="button" data-ov="ma200" class="ov-btn chip-active rounded-full border border-slate-700 px-3 py-1 text-[11px]">MA200</button>
+          <button type="button" data-ov="levels" class="ov-btn chip-active rounded-full border border-slate-700 px-3 py-1 text-[11px]">손절·목표선</button>
+        </div>
+        <div class="relative h-72 w-full">
+          <canvas id="price-chart"></canvas>
+        </div>
+      </div>
+
+      <!-- Collapsible Extra Metrics & Position Calculator -->
+      <details id="detail-extra-panel" class="card overflow-hidden">
+        <summary class="flex items-center justify-between px-4 py-3.5 text-sm font-semibold text-slate-200 hover:bg-slate-800/40 transition">
+          <span>세부 지표 · 계산기 보기</span>
+          <span class="chevron text-slate-400 text-xs">▼</span>
+        </summary>
+        <div class="border-t border-slate-800 p-4 space-y-5">
+          <!-- Secondary Indicator Readouts -->
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            <div class="rounded-xl bg-slate-900/90 border border-slate-800 p-3">
+              <p class="text-[11px] text-slate-400">RSI(14)</p>
+              <p id="detail-rsi-val" class="mt-0.5 text-sm font-bold text-sky-400">--</p>
+            </div>
+            <div class="rounded-xl bg-slate-900/90 border border-slate-800 p-3">
+              <p class="text-[11px] text-slate-400">거래량 배수</p>
+              <p id="detail-vol-val" class="mt-0.5 text-sm font-bold text-slate-100">--</p>
+            </div>
+            <div class="rounded-xl bg-slate-900/90 border border-slate-800 p-3">
+              <p class="text-[11px] text-slate-400">MA20 / MA50</p>
+              <p id="detail-ma-short" class="mt-0.5 text-xs font-bold text-slate-100">--</p>
+            </div>
+            <div class="rounded-xl bg-slate-900/90 border border-slate-800 p-3">
+              <p class="text-[11px] text-slate-400">MA200</p>
+              <p id="detail-ma-long" class="mt-0.5 text-xs font-bold text-slate-100">--</p>
+            </div>
+          </div>
+
+          <!-- RSI Chart -->
+          <div class="space-y-1.5">
+            <p class="text-xs font-semibold text-slate-300">RSI(14) 흐름 (기준선 38 / 70)</p>
+            <div class="relative h-36 w-full">
+              <canvas id="rsi-chart"></canvas>
+            </div>
+          </div>
+
+          <!-- Position Sizing Calculator -->
+          <div class="border-t border-slate-800 pt-4 space-y-3">
+            <div class="flex items-center justify-between">
+              <h3 class="text-sm font-bold text-slate-100">포지션 사이징 계산기</h3>
+              <span class="text-[11px] text-slate-400">기본 $10,000 / 1% 리스크</span>
+            </div>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div>
+                <label for="calc-account" class="block text-[11px] text-slate-400 mb-1">계좌 자산 (<span id="calc-currency">$</span>)</label>
+                <input id="calc-account" type="number" min="100" step="100" value="10000" class="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 focus:border-sky-500 focus:outline-none" />
+              </div>
+              <div>
+                <label for="calc-risk" class="block text-[11px] text-slate-400 mb-1">최대 손실률 (%)</label>
+                <input id="calc-risk" type="number" min="0.1" max="5" step="0.1" value="1.0" class="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 focus:border-sky-500 focus:outline-none" />
+              </div>
+              <div>
+                <label for="calc-stop" class="block text-[11px] text-slate-400 mb-1">손절 폭 (%)</label>
+                <input id="calc-stop" type="number" min="1" max="20" step="0.5" value="7.0" class="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 focus:border-sky-500 focus:outline-none" />
+              </div>
+              <div>
+                <label for="calc-target" class="block text-[11px] text-slate-400 mb-1">목표 수익률 (%)</label>
+                <input id="calc-target" type="number" min="1" max="50" step="0.5" value="15.0" class="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 focus:border-sky-500 focus:outline-none" />
+              </div>
+            </div>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1">
+              <div class="rounded-xl bg-slate-900/90 border border-slate-800 p-3">
+                <p class="text-[11px] text-slate-400">1회 최대 리스크</p>
+                <p id="out-max-risk" class="mt-0.5 text-sm font-bold text-rose-400">$100</p>
+              </div>
+              <div class="rounded-xl bg-slate-900/90 border border-slate-800 p-3">
+                <p class="text-[11px] text-slate-400">권장 투입 금액</p>
+                <p id="out-pos-size" class="mt-0.5 text-sm font-bold text-sky-400">$1,429 (14.3%)</p>
+              </div>
+              <div class="rounded-xl bg-slate-900/90 border border-slate-800 p-3">
+                <p class="text-[11px] text-slate-400">권장 수량</p>
+                <p id="out-shares" class="mt-0.5 text-sm font-bold text-slate-100">10 주</p>
+              </div>
+              <div class="rounded-xl bg-slate-900/90 border border-slate-800 p-3">
+                <p class="text-[11px] text-slate-400">목표 기대수익</p>
+                <p id="out-target-profit" class="mt-0.5 text-sm font-bold text-emerald-400">+$214 (2.1R)</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </details>
+    </section>
+
+    <!-- TAB 4: 백테스트 -->
+    <section id="tab-backtest" class="hidden space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-2.5">
+        <div>
+          <h2 class="text-base font-bold text-slate-100">3년 전략 백테스트</h2>
+          <p id="bt-subtitle" class="text-[11px] text-amber-300">미리보기 예시 데이터 (GitHub Actions 연동 시 실데이터 자동 반영)</p>
+        </div>
+        <div class="flex gap-1.5">
+          <button type="button" data-bt="US" class="bt-btn chip-active rounded-xl border border-slate-700 px-3.5 py-1.5 text-xs">US vs SPY</button>
+          <button type="button" data-bt="KR" class="bt-btn rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-1.5 text-xs text-slate-300">KR ISA</button>
+        </div>
+      </div>
+
+      <!-- 1-Line Summary -->
+      <div class="card p-4">
+        <p id="bt-summary-line" class="text-sm font-medium text-slate-100 leading-relaxed"></p>
+      </div>
+
+      <!-- Core 3-Metric Cards -->
+      <div id="bt-core-cards" class="grid grid-cols-1 sm:grid-cols-2 gap-3"></div>
+
+      <!-- Equity Curve Chart -->
+      <div class="card p-4 space-y-2.5">
+        <div class="flex items-center justify-between">
+          <h3 class="text-sm font-semibold text-slate-200">누적 자산 곡선 (초기 100)</h3>
+          <span id="bt-bench-label" class="text-[11px] text-slate-400">기준: SPY</span>
+        </div>
+        <div class="relative h-72 w-full">
+          <canvas id="equity-chart"></canvas>
+        </div>
+      </div>
+
+      <!-- Collapsible Full Metrics & Notes -->
+      <details class="card overflow-hidden">
+        <summary class="flex items-center justify-between px-4 py-3.5 text-sm font-semibold text-slate-200 hover:bg-slate-800/40 transition">
+          <span>자세히 보기 (전체 지표 · 주의사항)</span>
+          <span class="chevron text-slate-400 text-xs">▼</span>
+        </summary>
+        <div class="border-t border-slate-800 space-y-4">
+          <div class="overflow-x-auto">
+            <table class="w-full min-w-[600px] text-left text-xs">
+              <thead class="bg-slate-900/90 text-slate-400 border-b border-slate-800">
+                <tr>
+                  <th class="px-3.5 py-2.5 font-medium">전략 / 청산 규칙</th>
+                  <th class="px-3 py-2.5 font-medium text-right">거래수</th>
+                  <th class="px-3 py-2.5 font-medium text-right">승률</th>
+                  <th class="px-3 py-2.5 font-medium text-right">PF</th>
+                  <th class="px-3 py-2.5 font-medium text-right">기대값</th>
+                  <th class="px-3 py-2.5 font-medium text-right">MDD</th>
+                  <th class="px-3 py-2.5 font-medium text-right">누적 수익(순)</th>
+                  <th class="px-3 py-2.5 font-medium text-right">세후 추정</th>
+                </tr>
+              </thead>
+              <tbody id="bt-table-body" class="divide-y divide-slate-800/80"></tbody>
+            </table>
+          </div>
+          <div class="px-4 pb-4 text-xs text-slate-400 space-y-1.5 leading-relaxed">
+            <p>• <span class="text-slate-300">생존 편향:</span> 현재 워치리스트/주도주 기준이라 상장폐지 종목은 제외됩니다.</p>
+            <p>• <span class="text-slate-300">비용/슬리피지:</span> 미국 편도 0.10%, 한국 매수 0.065% / 매도 0.245%(거래세 포함) 가정입니다.</p>
+            <p>• <span class="text-slate-300">세금 차이:</span> 미국 양도세 22%(연 250만 원 공제 별도), 한국 ISA 9.9% 분리과세 근사치입니다.</p>
+          </div>
+        </div>
+      </details>
+    </section>
+  </main>
+
+  <!-- Inline Toast Notification -->
+  <div id="app-toast" role="status" aria-live="polite" class="pointer-events-none fixed left-1/2 bottom-24 md:bottom-8 z-50 -translate-x-1/2 rounded-xl border border-slate-700 bg-slate-900/95 px-4 py-2.5 text-xs font-semibold text-slate-100 shadow-lg opacity-0 transition-opacity duration-200 whitespace-nowrap"></div>
+
+  <!-- Mobile Bottom Navigation -->
+  <nav class="fixed bottom-0 inset-x-0 z-40 md:hidden border-t border-slate-800 bg-[#0b1120]/95 backdrop-blur px-2 pt-1.5 pb-[calc(0.45rem+env(safe-area-inset-bottom))]" aria-label="모바일 하단 메뉴">
+    <div class="grid grid-cols-4 gap-1">
+      <button type="button" data-tab="signals" class="tab-btn flex flex-col items-center gap-0.5 rounded-lg py-1.5 text-[11px] font-medium text-slate-400">
+        <span class="text-base leading-none">⚡</span>
+        <span>오늘 신호</span>
+      </button>
+      <button type="button" data-tab="infra" class="tab-btn flex flex-col items-center gap-0.5 rounded-lg py-1.5 text-[11px] font-medium text-slate-400">
+        <span class="text-base leading-none">🏭</span>
+        <span>인프라·전력</span>
+      </button>
+      <button type="button" data-tab="chart" class="tab-btn flex flex-col items-center gap-0.5 rounded-lg py-1.5 text-[11px] font-medium text-slate-400">
+        <span class="text-base leading-none">📈</span>
+        <span>차트 상세</span>
+      </button>
+      <button type="button" data-tab="backtest" class="tab-btn flex flex-col items-center gap-0.5 rounded-lg py-1.5 text-[11px] font-medium text-slate-400">
+        <span class="text-base leading-none">🧪</span>
+        <span>백테스트</span>
+      </button>
+    </div>
+  </nav>
+
+  <script>
+    // -------------------------------------------------------------------------
+    // Preview / Fallback Data (Clearly labeled - NEVER live market data)
+    // -------------------------------------------------------------------------
+    const PREVIEW_CORE_INFRA_US = [
+      { ticker: "VRT", name: "Vertiv Holdings", market: "US", status: "BREAKOUT", price: 132.4, chgPct: 3.2, rsi: 64.2, volRatio: 1.72, stopPct: 7, targetPct: 15, sector: "냉각·전력" },
+      { ticker: "ETN", name: "Eaton Corp", market: "US", status: "PULLBACK", price: 342.1, chgPct: 0.8, rsi: 46.5, volRatio: 1.15, stopPct: 7, targetPct: 15, sector: "전력기기" },
+      { ticker: "GEV", name: "GE Vernova", market: "US", status: "BREAKOUT", price: 358.9, chgPct: 4.1, rsi: 68.4, volRatio: 1.85, stopPct: 7, targetPct: 15, sector: "발전·그리드" },
+      { ticker: "CEG", name: "Constellation Energy", market: "US", status: "WATCH", price: 245.6, chgPct: -0.9, rsi: 51.0, volRatio: 0.94, stopPct: 7, targetPct: 15, sector: "원전" },
+      { ticker: "VST", name: "Vistra Corp", market: "US", status: "PULLBACK", price: 141.2, chgPct: 1.4, rsi: 49.3, volRatio: 1.08, stopPct: 7, targetPct: 15, sector: "전력" },
+      { ticker: "PWR", name: "Quanta Services", market: "US", status: "WATCH", price: 326.8, chgPct: 0.5, rsi: 53.7, volRatio: 0.88, stopPct: 7, targetPct: 15, sector: "송배전" },
+      { ticker: "EQIX", name: "Equinix", market: "US", status: "WATCH", price: 938.0, chgPct: -0.2, rsi: 48.1, volRatio: 0.91, stopPct: 7, targetPct: 15, sector: "데이터센터" },
+      { ticker: "DLR", name: "Digital Realty", market: "US", status: "WATCH", price: 178.4, chgPct: 0.3, rsi: 52.4, volRatio: 0.95, stopPct: 7, targetPct: 15, sector: "데이터센터" },
+      { ticker: "ANET", name: "Arista Networks", market: "US", status: "BREAKOUT", price: 112.5, chgPct: 2.9, rsi: 63.0, volRatio: 1.48, stopPct: 7, targetPct: 15, sector: "네트워크" },
+      { ticker: "SMCI", name: "Super Micro Computer", market: "US", status: "WEAK", price: 38.7, chgPct: -2.4, rsi: 39.5, volRatio: 1.22, stopPct: 7, targetPct: 15, sector: "AI서버" },
+      { ticker: "NVDA", name: "NVIDIA", market: "US", status: "PULLBACK", price: 142.8, chgPct: 1.6, rsi: 54.2, volRatio: 1.19, stopPct: 7, targetPct: 15, sector: "AI반도체" },
+      { ticker: "AVGO", name: "Broadcom", market: "US", status: "BREAKOUT", price: 229.3, chgPct: 3.5, rsi: 66.1, volRatio: 1.62, stopPct: 7, targetPct: 15, sector: "AI반도체" },
+      { ticker: "MU", name: "Micron Technology", market: "US", status: "WEAK", price: 94.2, chgPct: -1.5, rsi: 41.2, volRatio: 0.98, stopPct: 7, targetPct: 15, sector: "메모리" },
+      { ticker: "MRVL", name: "Marvell Technology", market: "US", status: "WATCH", price: 114.0, chgPct: 0.9, rsi: 56.8, volRatio: 1.05, stopPct: 7, targetPct: 15, sector: "커스텀칩" },
+      { ticker: "OKLO", name: "Oklo Inc", market: "US", status: "WATCH", price: 21.8, chgPct: 2.1, rsi: 58.0, volRatio: 1.25, stopPct: 7, targetPct: 15, sector: "SMR원전" }
+    ];
+
+    const PREVIEW_CORE_INFRA_KR = [
+      { ticker: "267260.KS", name: "HD현대일렉트릭", market: "KR", status: "PULLBACK", price: 368500, chgPct: -0.8, rsi: 37.2, volRatio: 1.12, stopPct: 5, targetPct: 10, sector: "변압기" },
+      { ticker: "298040.KS", name: "효성중공업", market: "KR", status: "PULLBACK", price: 421000, chgPct: 0.5, rsi: 36.4, volRatio: 1.04, stopPct: 5, targetPct: 10, sector: "변압기" },
+      { ticker: "010120.KS", name: "LS ELECTRIC", market: "KR", status: "WATCH", price: 174500, chgPct: 1.2, rsi: 48.5, volRatio: 0.92, stopPct: 5, targetPct: 10, sector: "전력기기" },
+      { ticker: "103590.KS", name: "일진전기", market: "KR", status: "PULLBACK", price: 26800, chgPct: -0.4, rsi: 38.0, volRatio: 1.08, stopPct: 5, targetPct: 10, sector: "전력선" },
+      { ticker: "033100.KQ", name: "제룡전기", market: "KR", status: "WATCH", price: 51200, chgPct: 0.6, rsi: 45.2, volRatio: 0.87, stopPct: 5, targetPct: 10, sector: "변압기" },
+      { ticker: "006260.KS", name: "LS", market: "KR", status: "WATCH", price: 109400, chgPct: 0.2, rsi: 44.1, volRatio: 0.84, stopPct: 5, targetPct: 10, sector: "지주·전력" },
+      { ticker: "001440.KS", name: "대한전선", market: "KR", status: "WEAK", price: 11850, chgPct: -1.7, rsi: 34.8, volRatio: 0.95, stopPct: 5, targetPct: 10, sector: "초고압선" },
+      { ticker: "000500.KS", name: "가온전선", market: "KR", status: "WATCH", price: 42300, chgPct: 1.0, rsi: 49.0, volRatio: 1.02, stopPct: 5, targetPct: 10, sector: "전선" },
+      { ticker: "034020.KS", name: "두산에너빌리티", market: "KR", status: "PULLBACK", price: 20450, chgPct: -0.5, rsi: 37.9, volRatio: 1.16, stopPct: 5, targetPct: 10, sector: "원전·터빈" },
+      { ticker: "051600.KS", name: "한전KPS", market: "KR", status: "WATCH", price: 43900, chgPct: 0.3, rsi: 51.4, volRatio: 0.78, stopPct: 5, targetPct: 10, sector: "발전정비" },
+      { ticker: "005930.KS", name: "삼성전자", market: "KR", status: "WEAK", price: 54800, chgPct: -0.9, rsi: 36.1, volRatio: 1.05, stopPct: 5, targetPct: 10, sector: "반도체" },
+      { ticker: "000660.KS", name: "SK하이닉스", market: "KR", status: "BREAKOUT", price: 196500, chgPct: 2.8, rsi: 61.5, volRatio: 1.54, stopPct: 5, targetPct: 10, sector: "HBM" },
+      { ticker: "042700.KS", name: "한미반도체", market: "KR", status: "WATCH", price: 98400, chgPct: 0.7, rsi: 47.6, volRatio: 0.99, stopPct: 5, targetPct: 10, sector: "후공정" },
+      { ticker: "007660.KS", name: "이수페타시스", market: "KR", status: "WATCH", price: 32900, chgPct: 1.1, rsi: 50.2, volRatio: 1.11, stopPct: 5, targetPct: 10, sector: "MLB기판" }
+    ];
+
+    const PREVIEW_ETF_STATUS = [
+      { ticker: "360750.KS", name: "TIGER 미국S&P500", price: 20450, ma200: 18620, gapPct: 9.8, above: true },
+      { ticker: "133690.KS", name: "TIGER 미국나스닥100", price: 132400, ma200: 118900, gapPct: 11.4, above: true },
+      { ticker: "102110.KS", name: "TIGER 200", price: 34210, ma200: 35600, gapPct: -3.9, above: false },
+      { ticker: "381170.KS", name: "TIGER 미국테크TOP10", price: 24890, ma200: 21700, gapPct: 14.7, above: true },
+      { ticker: "364980.KS", name: "TIGER 미국필라델피아반도체", price: 18750, ma200: 17940, gapPct: 4.5, above: true },
+      { ticker: "458730.KS", name: "TIGER 미국배당다우존스", price: 12180, ma200: 11520, gapPct: 5.7, above: true }
+    ];
+
+    const PREVIEW_BACKTEST = {
+      isPreview: true,
+      period: "2024-01-01 ~ 2026-12-30",
+      labels: ["24.01", "24.04", "24.07", "24.10", "25.01", "25.04", "25.07", "25.10", "26.01", "26.04", "26.07", "26.10", "26.12"],
+      US: {
+        benchmarkName: "SPY",
+        benchmarkCurve: [100, 105, 111, 114, 119, 117, 124, 127, 131, 135, 139, 143, 147],
+        strategies: [
+          { name: "고정 -7% / +15%", trades: 64, winRate: 46.9, pf: 1.54, expectancy: 1.82, mdd: -9.8, netRet: 28.4, afterTax: 22.2, color: "#38bdf8", curve: [100, 104, 110, 108, 113, 111, 117, 120, 121, 124, 126, 127, 128.4] },
+          { name: "고정 -7% / +20%", trades: 58, winRate: 41.4, pf: 1.68, expectancy: 2.34, mdd: -10.5, netRet: 34.1, afterTax: 26.6, color: "#10b981", curve: [100, 103, 112, 109, 116, 112, 120, 123, 125, 129, 132, 133, 134.1] },
+          { name: "트레일링 MA20", trades: 71, winRate: 39.4, pf: 1.49, expectancy: 1.65, mdd: -8.9, netRet: 26.8, afterTax: 20.9, color: "#f59e0b", curve: [100, 102, 108, 106, 111, 109, 115, 118, 119, 121, 123, 125, 126.8] },
+          { name: "트레일링 MA50", trades: 46, winRate: 43.5, pf: 1.81, expectancy: 2.95, mdd: -11.4, netRet: 39.6, afterTax: 30.9, color: "#a78bfa", curve: [100, 104, 114, 111, 119, 115, 124, 128, 130, 133, 136, 138, 139.6] },
+          { name: "SPY (단순 보유)", trades: 1, winRate: 100.0, pf: 999, expectancy: 47.0, mdd: -12.6, netRet: 47.0, afterTax: 36.7, color: "#94a3b8", isBench: true }
+        ]
+      },
+      KR: {
+        benchmarkName: "TIGER 200 (102110.KS)",
+        benchmarkCurve: [100, 103, 108, 99, 97, 101, 105, 104, 108, 112, 110, 114, 117],
+        strategies: [
+          { name: "KR ISA 눌림 (-5%/+10%)", trades: 52, winRate: 51.9, pf: 1.62, expectancy: 1.74, mdd: -8.4, netRet: 24.5, afterTax: 22.1, color: "#10b981", curve: [100, 102, 107, 103, 105, 109, 113, 112, 116, 120, 119, 122, 124.5] },
+          { name: "TIGER 200 (단순 보유)", trades: 1, winRate: 100.0, pf: 999, expectancy: 17.0, mdd: -14.8, netRet: 17.0, afterTax: 15.3, color: "#94a3b8", isBench: true }
+        ]
+      }
+    };
+
+    // -------------------------------------------------------------------------
+    // App State
+    // -------------------------------------------------------------------------
+    const state = {
+      isLiveData: false,
+      updatedAt: "미리보기 예시",
+      activeTab: "signals",
+      usInfra: PREVIEW_CORE_INFRA_US.slice(),
+      krInfra: PREVIEW_CORE_INFRA_KR.slice(),
+      etfStatus: PREVIEW_ETF_STATUS.slice(),
+      backtest: PREVIEW_BACKTEST,
+      infraSearch: "",
+      infraMarket: "ALL",
+      infraStatus: "ALL",
+      selectedTicker: "VRT",
+      overlays: { ma20: true, ma50: true, ma60: false, ma200: true, levels: true },
+      btMarket: "US",
+      priceChart: null,
+      rsiChart: null,
+      equityChart: null
+    };
+
+    // -------------------------------------------------------------------------
+    // Plain-Korean Status & Reason Helpers
+    // -------------------------------------------------------------------------
+    function getStatusInfo(item) {
+      const st = item.status || "WATCH";
+      if (st === "BREAKOUT") {
+        return {
+          label: "매수(돌파)",
+          cls: "bg-sky-500/20 text-sky-300 border border-sky-500/30",
+          reason: `거래량 ${Number(item.volRatio).toFixed(1)}배를 싣고 20일 고점을 돌파한 자리`
+        };
+      }
+      if (st === "PULLBACK") {
+        if (item.market === "KR") {
+          return {
+            label: "매수(눌림목)",
+            cls: "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30",
+            reason: `60일선 위 상승 흐름에서 RSI ${Number(item.rsi).toFixed(0)}로 쉬어가는 자리`
+          };
+        }
+        return {
+          label: "관심(VCP)",
+          cls: "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30",
+          reason: "상승추세 유지 중 변동성이 줄어 돌파를 기다리는 자리"
+        };
+      }
+      if (st === "WEAK") {
+        return {
+          label: "조정",
+          cls: "bg-rose-500/15 text-rose-300 border border-rose-500/30",
+          reason: "추세가 약해져 지지선 회복을 먼저 확인해야 하는 구간"
+        };
+      }
+      return {
+        label: "관망",
+        cls: "bg-slate-700/60 text-slate-300 border border-slate-600/50",
+        reason: "아직 거래량과 방향성이 뚜렷하지 않은 관망 구간"
+      };
+    }
+
+    function allStocks() {
+      return state.usInfra.concat(state.krInfra);
+    }
+
+    function fmtPrice(item, value) {
+      const v = value !== undefined ? value : item.price;
+      if (item.market === "KR") {
+        return "₩" + Math.round(v).toLocaleString("ko-KR");
+      }
+      return "$" + Number(v).toFixed(2);
+    }
+
+    function fmtMoney(market, value) {
+      if (market === "KR") {
+        return "₩" + Math.round(value).toLocaleString("ko-KR");
+      }
+      return "$" + Math.round(value).toLocaleString("en-US");
+    }
+
+    function getCleanCode(item) {
+      if (!item || !item.ticker) return "";
+      return item.market === "KR" ? item.ticker.replace(/\.(KS|KQ)$/i, "") : item.ticker;
+    }
+
+    function hashCode(str) {
+      let h = 2166136261;
+      for (let i = 0; i < str.length; i++) {
+        h ^= str.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+      }
+      return Math.abs(h);
+    }
+
+    function buildSeriesForTicker(item) {
+      if (Array.isArray(item.history) && item.history.length >= 20) {
+        const labels = item.history.map((d) => d.date.slice(5));
+        const closes = item.history.map((d) => d.close);
+        return { labels, closes, ma20: calcMA(closes, 20), ma50: calcMA(closes, 50), ma60: calcMA(closes, 60), ma200: calcMA(closes, 200), rsi: calcRSI(closes, 14) };
+      }
+
+      const days = 90;
+      const seed = hashCode(item.ticker);
+      const closes = new Array(days);
+      const labels = new Array(days);
+      const endPrice = Number(item.price) || 100;
+      let val = endPrice;
+      const baseDrift = item.status === "BREAKOUT" ? 0.0032 : item.status === "PULLBACK" ? 0.0012 : item.status === "WEAK" ? -0.0018 : 0.0005;
+
+      const today = new Date("2026-12-30T00:00:00");
+      for (let i = days - 1; i >= 0; i--) {
+        closes[i] = Number(val.toFixed(item.market === "KR" ? 0 : 2));
+        const dt = new Date(today.getTime() - (days - 1 - i) * 86400000 * 1.4);
+        labels[i] = String(dt.getMonth() + 1).padStart(2, "0") + "/" + String(dt.getDate()).padStart(2, "0");
+        const wave = Math.sin((seed % 17) + i * 0.24) * 0.014 + Math.cos((seed % 11) + i * 0.51) * 0.009;
+        val = val / (1 + baseDrift + wave);
+      }
+
+      return {
+        labels,
+        closes,
+        ma20: calcMA(closes, 20),
+        ma50: calcMA(closes, 50),
+        ma60: calcMA(closes, 60),
+        ma200: calcMA(closes, 200, closes[0] * (item.status === "WEAK" ? 1.08 : 0.86)),
+        rsi: calcRSI(closes, 14)
+      };
+    }
+
+    function calcMA(arr, n, fallbackStart) {
+      return arr.map((_, i) => {
+        if (i + 1 < n) {
+          if (fallbackStart !== undefined) {
+            return Number((fallbackStart + (arr[i] - fallbackStart) * (i / Math.max(1, arr.length))).toFixed(2));
+          }
+          return null;
+        }
+        let s = 0;
+        for (let k = i - n + 1; k <= i; k++) s += arr[k];
+        return Number((s / n).toFixed(2));
+      });
+    }
+
+    function calcRSI(closes, period) {
+      const out = new Array(closes.length).fill(null);
+      let gains = 0, losses = 0;
+      for (let i = 1; i <= period && i < closes.length; i++) {
+        const diff = closes[i] - closes[i - 1];
+        if (diff >= 0) gains += diff;
+        else losses -= diff;
+      }
+      let avgGain = gains / period;
+      let avgLoss = losses / period;
+      if (closes.length > period) {
+        out[period] = avgLoss === 0 ? 100 : Number((100 - 100 / (1 + avgGain / avgLoss)).toFixed(1));
+      }
+      for (let i = period + 1; i < closes.length; i++) {
+        const diff = closes[i] - closes[i - 1];
+        avgGain = (avgGain * (period - 1) + (diff > 0 ? diff : 0)) / period;
+        avgLoss = (avgLoss * (period - 1) + (diff < 0 ? -diff : 0)) / period;
+        out[i] = avgLoss === 0 ? 100 : Number((100 - 100 / (1 + avgGain / avgLoss)).toFixed(1));
+      }
+      return out;
+    }
+
+    // -------------------------------------------------------------------------
+    // Live Data Loader (GitHub Pages ./data/*.json -> graceful fallback)
+    // -------------------------------------------------------------------------
+    async function loadData() {
+      let loadedLatest = false;
+      let loadedBt = false;
+
+      try {
+        const res = await fetch("./data/latest.json", { cache: "no-store" });
+        if (res.ok) {
+          const json = await res.json();
+          if (Array.isArray(json.usInfra) && json.usInfra.length) state.usInfra = json.usInfra;
+          if (Array.isArray(json.krInfra) && json.krInfra.length) state.krInfra = json.krInfra;
+          if (Array.isArray(json.etfStatus) && json.etfStatus.length) state.etfStatus = json.etfStatus;
+          if (json.updatedAt) state.updatedAt = json.updatedAt;
+          loadedLatest = true;
+        }
+      } catch (_) {}
+
+      try {
+        const res = await fetch("./data/backtest.json", { cache: "no-store" });
+        if (res.ok) {
+          const json = await res.json();
+          if (json.US && json.KR) {
+            state.backtest = Object.assign({ isPreview: false }, json);
+            loadedBt = true;
+          }
+        }
+      } catch (_) {}
+
+      state.isLiveData = loadedLatest || loadedBt;
+      updateBanner(loadedLatest, loadedBt);
+      renderAll();
+    }
+
+    function updateBanner(loadedLatest, loadedBt) {
+      const banner = document.getElementById("data-banner");
+      const updated = document.getElementById("header-updated");
+      if (loadedLatest && loadedBt) {
+        banner.className = "border-t border-emerald-500/30 bg-emerald-500/10 px-4 py-2 text-center text-[11px] sm:text-xs font-medium text-emerald-200";
+        banner.textContent = "GitHub Actions 실데이터 연동됨 (" + state.updatedAt + ")";
+        updated.textContent = "업데이트: " + state.updatedAt;
+      } else {
+        banner.className = "border-t border-amber-500/30 bg-amber-500/10 px-4 py-2 text-center text-[11px] sm:text-xs font-medium text-amber-200";
+        banner.textContent = "미리보기 예시 데이터 (GitHub Actions 연동 시 실데이터 자동 반영)";
+        updated.textContent = loadedLatest ? "스캐너 실데이터 / 백테스트 예시" : "미리보기 모드 (오프라인 예시)";
+      }
+
+      const btSub = document.getElementById("bt-subtitle");
+      if (btSub) {
+        if (loadedBt) {
+          btSub.className = "text-[11px] text-emerald-300";
+          btSub.textContent = "실데이터 결과 (" + state.backtest.period + ")";
+        } else {
+          btSub.className = "text-[11px] text-amber-300";
+          btSub.textContent = "미리보기 예시 데이터 (GitHub Actions 연동 시 실데이터 자동 반영)";
+        }
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // Rendering Functions (Clean, Airy, Core-Only Cards)
+    // -------------------------------------------------------------------------
+    function stockCardHtml(item) {
+      const info = getStatusInfo(item);
+      const chgCls = item.chgPct >= 0 ? "text-emerald-400" : "text-rose-400";
+      const chgStr = (item.chgPct >= 0 ? "+" : "") + Number(item.chgPct).toFixed(2) + "%";
+      return `
+        <button type="button" data-open-ticker="${item.ticker}" class="card text-left p-4 hover:border-sky-500/50 transition w-full space-y-2.5">
+          <div class="flex items-start justify-between gap-3">
+            <div class="min-w-0">
+              <div class="flex items-center gap-2">
+                <span class="font-bold text-sm text-slate-100 truncate">${item.name}</span>
+                <span class="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${info.cls}">${info.label}</span>
+              </div>
+              <p class="text-xs text-slate-400 mt-0.5">${getCleanCode(item)}</p>
+            </div>
+            <div class="text-right shrink-0">
+              <p class="font-bold text-sm text-slate-100">${fmtPrice(item)}</p>
+              <p class="text-[11px] font-semibold ${chgCls}">${chgStr}</p>
+            </div>
+          </div>
+          <p class="text-xs text-slate-300 leading-snug">${item.reason || info.reason}</p>
+        </button>
+      `;
+    }
+
+    function renderSignalsTab() {
+      const usCandidates = state.usInfra.filter((x) => x.status === "BREAKOUT" || x.status === "PULLBACK");
+      const krCandidates = state.krInfra.filter((x) => x.status === "PULLBACK" || x.status === "BREAKOUT");
+      const aboveCount = state.etfStatus.filter((e) => e.above).length;
+
+      document.getElementById("kpi-us-count").textContent = String(usCandidates.length);
+      document.getElementById("kpi-kr-count").textContent = String(krCandidates.length);
+      document.getElementById("kpi-etf-above").textContent = `${aboveCount}/${state.etfStatus.length}`;
+
+      document.getElementById("list-us-signals").innerHTML = usCandidates.length
+        ? usCandidates.map(stockCardHtml).join("")
+        : `<div class="card p-4 text-xs text-slate-400">오늘 조건에 맞는 미국 종목이 없습니다.</div>`;
+
+      document.getElementById("list-kr-signals").innerHTML = krCandidates.length
+        ? krCandidates.map(stockCardHtml).join("")
+        : `<div class="card p-4 text-xs text-slate-400">오늘 조건에 맞는 한국 종목이 없습니다.</div>`;
+
+      document.getElementById("list-etf-status").innerHTML = state.etfStatus.map((e) => {
+        const badgeCls = e.above
+          ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
+          : "bg-amber-500/20 text-amber-300 border border-amber-500/30";
+        const badgeTxt = e.above ? "200일선 위" : "200일선 아래";
+        const actionLine = e.above ? "평소대로 정액적립" : "추가적립 기회";
+        const gapStr = (e.gapPct >= 0 ? "+" : "") + Number(e.gapPct).toFixed(1) + "%";
+        return `
+          <div class="card p-4 space-y-2.5">
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <p class="truncate text-sm font-bold text-slate-100">${e.name}</p>
+                <p class="text-[11px] text-slate-400 mt-0.5">₩${Math.round(e.price).toLocaleString("ko-KR")} (${gapStr})</p>
+              </div>
+              <span class="shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${badgeCls}">${badgeTxt}</span>
+            </div>
+            <p class="text-xs text-slate-300">${actionLine}</p>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function renderInfraTab() {
+      const q = state.infraSearch.trim().toLowerCase();
+      const filterFn = (item) => {
+        if (state.infraStatus !== "ALL" && item.status !== state.infraStatus) return false;
+        if (q && !(item.ticker.toLowerCase().includes(q) || item.name.toLowerCase().includes(q))) return false;
+        return true;
+      };
+
+      const usFiltered = state.usInfra.filter(filterFn);
+      const krFiltered = state.krInfra.filter(filterFn);
+
+      document.getElementById("infra-us-block").classList.toggle("hidden", state.infraMarket === "KR");
+      document.getElementById("infra-kr-block").classList.toggle("hidden", state.infraMarket === "US");
+
+      document.getElementById("infra-us-count").textContent = `${usFiltered.length}개`;
+      document.getElementById("infra-kr-count").textContent = `${krFiltered.length}개`;
+
+      document.getElementById("infra-us-grid").innerHTML = usFiltered.length
+        ? usFiltered.map(stockCardHtml).join("")
+        : `<div class="card p-4 text-xs text-slate-400">조건에 맞는 미국 종목이 없습니다.</div>`;
+      document.getElementById("infra-kr-grid").innerHTML = krFiltered.length
+        ? krFiltered.map(stockCardHtml).join("")
+        : `<div class="card p-4 text-xs text-slate-400">조건에 맞는 한국 종목이 없습니다.</div>`;
+    }
+
+    function populateTickerSelect() {
+      const sel = document.getElementById("chart-ticker-select");
+      const usOpts = state.usInfra.map((x) => `<option value="${x.ticker}">[US] ${x.name} (${x.ticker})</option>`).join("");
+      const krOpts = state.krInfra.map((x) => `<option value="${x.ticker}">[KR] ${x.name} (${getCleanCode(x)})</option>`).join("");
+      sel.innerHTML = `<optgroup label="미국 인프라 · 전력 (15)">${usOpts}</optgroup><optgroup label="한국 인프라 · 전력 (14)">${krOpts}</optgroup>`;
+      if (allStocks().some((s) => s.ticker === state.selectedTicker)) {
+        sel.value = state.selectedTicker;
+      } else {
+        state.selectedTicker = state.usInfra[0].ticker;
+        sel.value = state.selectedTicker;
+      }
+    }
+
+    function renderChartDetail() {
+      const item = allStocks().find((s) => s.ticker === state.selectedTicker) || state.usInfra[0];
+      if (!item) return;
+
+      const info = getStatusInfo(item);
+      const cleanCode = getCleanCode(item);
+      document.getElementById("btn-copy-code").textContent = `종목코드 복사 · ${cleanCode}`;
+
+      document.getElementById("detail-name").textContent = `${cleanCode} · ${item.name}`;
+      const badge = document.getElementById("detail-badge");
+      badge.className = "rounded-full px-3 py-0.5 text-xs font-semibold " + info.cls;
+      badge.textContent = info.label;
+      document.getElementById("detail-reason").textContent = item.reason || info.reason;
+
+      const stopPrice = item.price * (1 - item.stopPct / 100);
+      const targetPrice = item.price * (1 + item.targetPct / 100);
+
+      document.getElementById("detail-price").textContent = fmtPrice(item);
+      const chgEl = document.getElementById("detail-change");
+      chgEl.className = "text-[11px] font-semibold " + (item.chgPct >= 0 ? "text-emerald-400" : "text-rose-400");
+      chgEl.textContent = (item.chgPct >= 0 ? "+" : "") + Number(item.chgPct).toFixed(2) + "%";
+
+      document.getElementById("detail-stop-price").textContent = fmtPrice(item, stopPrice);
+      document.getElementById("detail-stop-pct").textContent = `-${item.stopPct}%`;
+      document.getElementById("detail-target-price").textContent = fmtPrice(item, targetPrice);
+      document.getElementById("detail-target-pct").textContent = `+${item.targetPct}%`;
+
+      // Sync calc defaults
+      document.getElementById("calc-currency").textContent = item.market === "KR" ? "₩" : "$";
+      const accInput = document.getElementById("calc-account");
+      const curAcc = Number(accInput.value);
+      if (item.market === "KR" && curAcc < 500000) accInput.value = "10000000";
+      if (item.market === "US" && curAcc >= 500000) accInput.value = "10000";
+      document.getElementById("calc-stop").value = String(item.stopPct);
+      document.getElementById("calc-target").value = String(item.targetPct);
+      updateCalculator();
+
+      // Build series
+      const s = buildSeriesForTicker(item);
+      const last = (arr) => {
+        const valid = arr.filter((v) => v !== null);
+        return valid.length ? valid[valid.length - 1] : null;
+      };
+      const ma20v = last(s.ma20);
+      const ma50v = last(s.ma50);
+      const ma200v = last(s.ma200);
+      const lastRsi = last(s.rsi);
+
+      document.getElementById("detail-rsi-val").textContent = lastRsi !== null ? lastRsi.toFixed(1) : "--";
+      document.getElementById("detail-vol-val").textContent = `${Number(item.volRatio).toFixed(2)}배`;
+      document.getElementById("detail-ma-short").textContent = `${ma20v !== null ? fmtPrice(item, ma20v) : "--"} / ${ma50v !== null ? fmtPrice(item, ma50v) : "--"}`;
+      document.getElementById("detail-ma-long").textContent = ma200v !== null ? fmtPrice(item, ma200v) : "--";
+
+      const datasets = [
+        { label: "종가", data: s.closes, borderColor: "#f8fafc", backgroundColor: "rgba(56,189,248,0.08)", borderWidth: 2, pointRadius: 0, fill: true, tension: 0.15 }
+      ];
+      if (state.overlays.ma20) datasets.push({ label: "MA20", data: s.ma20, borderColor: "#38bdf8", borderWidth: 1.5, pointRadius: 0, tension: 0.15 });
+      if (state.overlays.ma50) datasets.push({ label: "MA50", data: s.ma50, borderColor: "#f59e0b", borderWidth: 1.5, pointRadius: 0, tension: 0.15 });
+      if (state.overlays.ma60) datasets.push({ label: "MA60", data: s.ma60, borderColor: "#a78bfa", borderWidth: 1.5, pointRadius: 0, tension: 0.15 });
+      if (state.overlays.ma200) datasets.push({ label: "MA200", data: s.ma200, borderColor: "#ec4899", borderWidth: 1.5, borderDash: [4, 4], pointRadius: 0, tension: 0.15 });
+      if (state.overlays.levels) {
+        datasets.push({ label: `손절 (-${item.stopPct}%)`, data: s.labels.map(() => stopPrice), borderColor: "#f43f5e", borderWidth: 1.2, borderDash: [6, 4], pointRadius: 0 });
+        datasets.push({ label: `목표 (+${item.targetPct}%)`, data: s.labels.map(() => targetPrice), borderColor: "#10b981", borderWidth: 1.2, borderDash: [6, 4], pointRadius: 0 });
+      }
+
+      if (state.priceChart) state.priceChart.destroy();
+      state.priceChart = new Chart(document.getElementById("price-chart").getContext("2d"), {
+        type: "line",
+        data: { labels: s.labels, datasets },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: "index", intersect: false },
+          plugins: {
+            legend: { labels: { color: "#cbd5e1", boxWidth: 10, font: { size: 11 } } },
+            tooltip: { backgroundColor: "#0f172a", borderColor: "#334155", borderWidth: 1 }
+          },
+          scales: {
+            x: { ticks: { color: "#94a3b8", maxTicksLimit: 6, font: { size: 10 } }, grid: { color: "rgba(30,41,59,0.5)" } },
+            y: { ticks: { color: "#94a3b8", font: { size: 10 } }, grid: { color: "rgba(30,41,59,0.5)" } }
+          }
+        }
+      });
+
+      if (state.rsiChart) state.rsiChart.destroy();
+      state.rsiChart = new Chart(document.getElementById("rsi-chart").getContext("2d"), {
+        type: "line",
+        data: {
+          labels: s.labels,
+          datasets: [
+            { label: "RSI(14)", data: s.rsi, borderColor: "#38bdf8", borderWidth: 1.6, pointRadius: 0, tension: 0.15 },
+            { label: "38", data: s.labels.map(() => 38), borderColor: "#10b981", borderWidth: 1, borderDash: [4, 4], pointRadius: 0 },
+            { label: "70", data: s.labels.map(() => 70), borderColor: "#f43f5e", borderWidth: 1, borderDash: [4, 4], pointRadius: 0 }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            x: { ticks: { color: "#64748b", maxTicksLimit: 6, font: { size: 10 } }, grid: { display: false } },
+            y: { min: 15, max: 85, ticks: { color: "#94a3b8", stepSize: 20, font: { size: 10 } }, grid: { color: "rgba(30,41,59,0.45)" } }
+          }
+        }
+      });
+    }
+
+    function updateCalculator() {
+      const item = allStocks().find((s) => s.ticker === state.selectedTicker) || state.usInfra[0];
+      if (!item) return;
+      const account = Math.max(0, Number(document.getElementById("calc-account").value) || 0);
+      const riskPct = Math.max(0.01, Number(document.getElementById("calc-risk").value) || 0);
+      const stopPct = Math.max(0.1, Number(document.getElementById("calc-stop").value) || 0);
+      const targetPct = Math.max(0.1, Number(document.getElementById("calc-target").value) || 0);
+
+      const maxRiskAmt = account * (riskPct / 100);
+      const weight = Math.min(1, riskPct / stopPct);
+      const posSize = account * weight;
+      const shares = item.price > 0 ? Math.floor(posSize / item.price) : 0;
+      const expectedProfit = posSize * (targetPct / 100);
+      const rMultiple = stopPct > 0 ? targetPct / stopPct : 0;
+
+      document.getElementById("out-max-risk").textContent = fmtMoney(item.market, maxRiskAmt);
+      document.getElementById("out-pos-size").textContent = `${fmtMoney(item.market, posSize)} (${(weight * 100).toFixed(1)}%)`;
+      document.getElementById("out-shares").textContent = `${shares.toLocaleString("ko-KR")} 주`;
+      document.getElementById("out-target-profit").textContent = `+${fmtMoney(item.market, expectedProfit)} (${rMultiple.toFixed(1)}R)`;
+    }
+
+    function renderBacktestTab() {
+      const bt = state.backtest[state.btMarket];
+      if (!bt) return;
+      document.getElementById("bt-bench-label").textContent = "기준: " + bt.benchmarkName;
+
+      const best = bt.strategies.filter((s) => !s.isBench).reduce((a, b) => (b.netRet > a.netRet ? b : a));
+      const bench = bt.strategies.find((s) => s.isBench);
+      document.getElementById("bt-summary-line").textContent =
+        `${best.name} 전략이 수익률 ${best.netRet >= 0 ? "+" : ""}${best.netRet.toFixed(1)}% · 최대하락(MDD) ${best.mdd.toFixed(1)}%로 가장 높았고, ${bt.benchmarkName}(${bench.netRet >= 0 ? "+" : ""}${bench.netRet.toFixed(1)}%, MDD ${bench.mdd.toFixed(1)}%)과 비교됩니다.`;
+
+      // Core 3-metric cards (승률 · 수익률 · 최대하락)
+      document.getElementById("bt-core-cards").innerHTML = bt.strategies.map((row) => `
+        <div class="card p-4 space-y-3 ${row.isBench ? "opacity-85" : ""}">
+          <div class="flex items-center gap-2">
+            <span class="h-2.5 w-2.5 rounded-full shrink-0" style="background:${row.color}"></span>
+            <p class="text-sm font-bold text-slate-100 truncate">${row.name}</p>
+          </div>
+          <div class="grid grid-cols-3 gap-2 text-center">
+            <div class="rounded-lg bg-slate-900/90 py-2">
+              <p class="text-[10px] text-slate-400">승률</p>
+              <p class="text-sm font-bold text-slate-100 mt-0.5">${Number(row.winRate).toFixed(1)}%</p>
+            </div>
+            <div class="rounded-lg bg-slate-900/90 py-2">
+              <p class="text-[10px] text-slate-400">수익률</p>
+              <p class="text-sm font-bold mt-0.5 ${row.netRet >= 0 ? "text-emerald-400" : "text-rose-400"}">${row.netRet >= 0 ? "+" : ""}${Number(row.netRet).toFixed(1)}%</p>
+            </div>
+            <div class="rounded-lg bg-slate-900/90 py-2">
+              <p class="text-[10px] text-slate-400">최대하락</p>
+              <p class="text-sm font-bold text-rose-400 mt-0.5">${Number(row.mdd).toFixed(1)}%</p>
+            </div>
+          </div>
+        </div>
+      `).join("");
+
+      // Full Table inside collapsible <details>
+      document.getElementById("bt-table-body").innerHTML = bt.strategies.map((row) => {
+        const pfTxt = row.pf >= 100 ? "B&H" : Number(row.pf).toFixed(2);
+        const expTxt = (row.expectancy >= 0 ? "+" : "") + Number(row.expectancy).toFixed(2) + "%";
+        return `
+          <tr class="${row.isBench ? "bg-slate-900/50 text-slate-300" : "hover:bg-slate-800/40"}">
+            <td class="px-3.5 py-2.5 font-medium whitespace-nowrap">
+              <span class="inline-block h-2 w-2 rounded-full mr-1.5" style="background:${row.color}"></span>${row.name}
+            </td>
+            <td class="px-3 py-2.5 text-right">${row.trades}</td>
+            <td class="px-3 py-2.5 text-right">${Number(row.winRate).toFixed(1)}%</td>
+            <td class="px-3 py-2.5 text-right">${pfTxt}</td>
+            <td class="px-3 py-2.5 text-right">${expTxt}</td>
+            <td class="px-3 py-2.5 text-right text-rose-400">${Number(row.mdd).toFixed(1)}%</td>
+            <td class="px-3 py-2.5 text-right font-semibold ${row.netRet >= 0 ? "text-emerald-400" : "text-rose-400"}">${row.netRet >= 0 ? "+" : ""}${Number(row.netRet).toFixed(1)}%</td>
+            <td class="px-3 py-2.5 text-right text-sky-300">${row.afterTax >= 0 ? "+" : ""}${Number(row.afterTax).toFixed(1)}%</td>
+          </tr>
+        `;
+      }).join("");
+
+      const datasets = bt.strategies.filter((s) => !s.isBench).map((s) => ({
+        label: s.name,
+        data: s.curve,
+        borderColor: s.color,
+        borderWidth: 2,
+        pointRadius: 0,
+        tension: 0.2
+      }));
+      datasets.push({
+        label: bt.benchmarkName,
+        data: bt.benchmarkCurve,
+        borderColor: "#94a3b8",
+        borderDash: [5, 4],
+        borderWidth: 1.8,
+        pointRadius: 0,
+        tension: 0.2
+      });
+
+      if (state.equityChart) state.equityChart.destroy();
+      state.equityChart = new Chart(document.getElementById("equity-chart").getContext("2d"), {
+        type: "line",
+        data: { labels: state.backtest.labels, datasets },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: "index", intersect: false },
+          plugins: {
+            legend: { labels: { color: "#cbd5e1", boxWidth: 10, font: { size: 11 } } },
+            tooltip: { backgroundColor: "#0f172a", borderColor: "#334155", borderWidth: 1 }
+          },
+          scales: {
+            x: { ticks: { color: "#94a3b8", font: { size: 10 } }, grid: { color: "rgba(30,41,59,0.5)" } },
+            y: { ticks: { color: "#94a3b8", font: { size: 10 } }, grid: { color: "rgba(30,41,59,0.5)" } }
+          }
+        }
+      });
+    }
+
+    function switchTab(tabId) {
+      state.activeTab = tabId;
+      ["signals", "infra", "chart", "backtest"].forEach((id) => {
+        document.getElementById("tab-" + id).classList.toggle("hidden", id !== tabId);
+      });
+      document.querySelectorAll("[data-tab]").forEach((btn) => {
+        btn.classList.toggle("active", btn.getAttribute("data-tab") === tabId);
+      });
+      if (tabId === "chart") renderChartDetail();
+      if (tabId === "backtest") renderBacktestTab();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+
+    function renderAll() {
+      renderSignalsTab();
+      renderInfraTab();
+      populateTickerSelect();
+      if (state.activeTab === "chart") renderChartDetail();
+      if (state.activeTab === "backtest") renderBacktestTab();
+    }
+
+    // -------------------------------------------------------------------------
+    // Toast & Clipboard Helpers
+    // -------------------------------------------------------------------------
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById("app-toast");
+      if (!el) return;
+      el.textContent = msg;
+      el.classList.remove("opacity-0");
+      el.classList.add("opacity-100");
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        el.classList.remove("opacity-100");
+        el.classList.add("opacity-0");
+      }, 2400);
+    }
+
+    function fallbackCopy(text) {
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+      } catch (_) {}
+    }
+
+    // -------------------------------------------------------------------------
+    // Event Listeners
+    // -------------------------------------------------------------------------
+    document.querySelectorAll("[data-tab]").forEach((btn) => {
+      btn.addEventListener("click", () => switchTab(btn.getAttribute("data-tab")));
+    });
+
+    document.getElementById("btn-reload").addEventListener("click", () => loadData());
+
+    document.addEventListener("click", (e) => {
+      const card = e.target.closest("[data-open-ticker]");
+      if (card) {
+        state.selectedTicker = card.getAttribute("data-open-ticker");
+        document.getElementById("chart-ticker-select").value = state.selectedTicker;
+        switchTab("chart");
+      }
+    });
+
+    document.getElementById("infra-search").addEventListener("input", (e) => {
+      state.infraSearch = e.target.value;
+      renderInfraTab();
+    });
+
+    document.querySelectorAll(".market-chip").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.infraMarket = btn.getAttribute("data-market");
+        document.querySelectorAll(".market-chip").forEach((b) => {
+          b.classList.toggle("chip-active", b === btn);
+          b.classList.toggle("bg-slate-800", b !== btn);
+          b.classList.toggle("text-slate-300", b !== btn);
+        });
+        renderInfraTab();
+      });
+    });
+
+    document.querySelectorAll(".status-chip").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.infraStatus = btn.getAttribute("data-status");
+        document.querySelectorAll(".status-chip").forEach((b) => {
+          b.classList.toggle("chip-active", b === btn);
+          b.classList.toggle("bg-slate-800", b !== btn);
+          b.classList.toggle("text-slate-300", b !== btn);
+        });
+        renderInfraTab();
+      });
+    });
+
+    document.getElementById("chart-ticker-select").addEventListener("change", (e) => {
+      state.selectedTicker = e.target.value;
+      renderChartDetail();
+    });
+
+    document.getElementById("btn-copy-code").addEventListener("click", () => {
+      const item = allStocks().find((s) => s.ticker === state.selectedTicker) || state.usInfra[0];
+      if (!item) return;
+      const cleanCode = getCleanCode(item);
+      fallbackCopy(cleanCode);
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        navigator.clipboard.writeText(cleanCode).catch(() => {});
+      }
+      showToast(`${cleanCode} 복사됨 · 토스/영웅문 검색에 붙여넣기`);
+    });
+
+    document.querySelectorAll(".ov-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const key = btn.getAttribute("data-ov");
+        state.overlays[key] = !state.overlays[key];
+        btn.classList.toggle("chip-active", state.overlays[key]);
+        btn.classList.toggle("bg-slate-800", !state.overlays[key]);
+        btn.classList.toggle("text-slate-300", !state.overlays[key]);
+        renderChartDetail();
+      });
+    });
+
+    ["calc-account", "calc-risk", "calc-stop", "calc-target"].forEach((id) => {
+      document.getElementById(id).addEventListener("input", updateCalculator);
+    });
+
+    document.querySelectorAll(".bt-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.btMarket = btn.getAttribute("data-bt");
+        document.querySelectorAll(".bt-btn").forEach((b) => {
+          b.classList.toggle("chip-active", b === btn);
+          b.classList.toggle("bg-slate-800", b !== btn);
+          b.classList.toggle("text-slate-300", b !== btn);
+        });
+        renderBacktestTab();
+      });
+    });
+
+    // Boot
+    switchTab("signals");
+    loadData();
+  </script>
+</body>
+</html>
+```
