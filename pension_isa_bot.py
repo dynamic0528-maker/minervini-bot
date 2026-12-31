@@ -38,7 +38,6 @@ PENSION_ETFS = {
     "487230.KS": "KODEX 미국AI전력핵심인프라",
 }
 
-
 CORE_INFRA_KR = {
     "267260.KS": "HD현대일렉트릭",
     "298040.KS": "효성중공업",
@@ -121,7 +120,7 @@ def calc_rsi(close_series, period=14):
     return float(val) if pd.notna(val) else 50.0
 
 
-def download_all(tickers):
+def download_all(tickers, etf_set):
     out = {}
     batch_size = 40
     for i in range(0, len(tickers), batch_size):
@@ -144,7 +143,8 @@ def download_all(tickers):
             continue
         for t in batch:
             df = extract_ohlcv(data, t, single)
-            if df is not None and len(df) >= 70:
+            min_len = 1 if t in etf_set else 70
+            if df is not None and len(df) >= min_len:
                 out[t] = df
     return out
 
@@ -250,21 +250,33 @@ def main():
     date_str = kst_now.strftime("%Y-%m-%d")
 
     kr_tickers, name_map = get_kr_top_stocks()
+    etf_set = set(PENSION_ETFS.keys())
     all_tickers = list(dict.fromkeys(list(PENSION_ETFS.keys()) + kr_tickers))
     print("Downloading %d tickers..." % len(all_tickers))
-    ohlcv_map = download_all(all_tickers)
+    ohlcv_map = download_all(all_tickers, etf_set)
 
     lines = ["[연금·IRP·ISA + 국내 전종목 리포트] %s" % date_str]
 
     etf_items = []
     lines.append("")
-    lines.append("1) 연금저축 · IRP ETF (200일선 체크)")
+    lines.append("1) 연금저축 · IRP ETF (15개 · 200일선 체크)")
     for sym, label in PENSION_ETFS.items():
         df = ohlcv_map.get(sym)
-        if df is None or len(df) < 200:
-            lines.append("• %s: 데이터 부족" % label)
+        if df is None or df.empty:
+            lines.append("• %s: 데이터 없음" % label)
             continue
         price = float(df["Close"].iloc[-1])
+        if len(df) < 200:
+            lines.append("• %s: %s원 | 200일선 집계중" % (label, "{:,.0f}".format(price)))
+            etf_items.append({
+                "ticker": sym,
+                "name": label,
+                "price": round(price, 0),
+                "ma200": 0,
+                "gapPct": 0.0,
+                "above": True,
+            })
+            continue
         ma200 = float(df["Close"].rolling(200).mean().iloc[-1])
         diff = (price / ma200 - 1.0) * 100.0
         above = price >= ma200
@@ -324,7 +336,7 @@ def main():
         lines.append("• 오늘은 없음")
 
     lines.append("")
-    lines.append("요약: 전체 스캔 %d종목 | 수신 성공 %d종목 | ISA 후보 %d개" % (len(kr_tickers), len(ohlcv_map), len(isa_hits)))
+    lines.append("요약: 전체 스캔 %d종목 | 수신 성공 %d종목 | ETF %d개 | ISA 후보 %d개" % (len(kr_tickers), len(ohlcv_map), len(etf_items), len(isa_hits)))
 
     msg = "\n".join(lines)
     print(msg)
